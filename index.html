@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Live Captions</title>
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+
+  <body>
+    <div id="panel">
+      <header id="toolbar" data-tauri-drag-region>
+        <span class="grip" data-tauri-drag-region>⠿</span>
+        <select id="source" title="Audio source">
+          <option value="system">System audio</option>
+          <option value="mic">Microphone</option>
+          <option value="both">System + Mic</option>
+        </select>
+        <button id="toggle" disabled title="Start / stop (Ctrl+Shift+K)">Start</button>
+        <button id="speakers" class="switch" title="Label different voices as Speaker 1, 2, …">Speakers</button>
+        <button id="save" class="switch" title="Save captions to a .txt file in Documents/Live Captions">Save .txt</button>
+        <button id="folder" title="Open transcripts folder">📁</button>
+        <button id="smaller" title="Smaller text">A−</button>
+        <button id="bigger" title="Bigger text">A+</button>
+        <button id="clear" title="Clear captions">Clear</button>
+        <span id="status" data-tauri-drag-region></span>
+        <button id="lock" title="Let clicks pass through the overlay (Ctrl+Shift+L to unlock)">🔒 Lock</button>
+        <button id="close" title="Quit">✕</button>
+      </header>
+      <main id="captions" data-tauri-drag-region></main>
+      <div id="lock-badge">🔒 Click-through on · Ctrl+Shift+L to unlock</div>
+    </div>
+  </body>
+</html>
