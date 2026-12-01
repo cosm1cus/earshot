@@ -15,8 +15,9 @@ use sherpa_onnx::SpeakerEmbeddingExtractor;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_global_shortcut::{Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_window_state::StateFlags;
 use transcript::Transcript;
 
 #[cfg(target_os = "macos")]
@@ -68,6 +69,8 @@ struct AppState {
     pipelines: Mutex<Vec<Pipeline>>,
     transcript: Mutex<Option<SharedTranscript>>,
     click_through: AtomicBool,
+    /// Startup problems worth showing in the overlay (e.g. a taken hotkey).
+    notices: Mutex<Vec<String>>,
 }
 
 fn set_status(app: &AppHandle, status: Status) {
@@ -88,6 +91,7 @@ fn model_search_dirs(app: &AppHandle) -> Vec<PathBuf> {
         dirs.push(dir.join("models"));
     }
     // Development checkout: <repo>/models
+    #[cfg(debug_assertions)]
     dirs.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("models"));
     dirs
 }
@@ -105,6 +109,7 @@ fn load_models_in_background(app: AppHandle) {
         let searched = model_search_dirs(&app);
         let Some(model_dir) = searched.iter().find_map(|d| asr::find_model_dir(d)) else {
             let list: Vec<String> = searched.iter().map(|d| d.display().to_string()).collect();
+            log::error!("no model found in {list:?}");
             set_status(
                 &app,
                 Status::Error {
@@ -125,6 +130,7 @@ fn load_models_in_background(app: AppHandle) {
         let recognizer = match asr::load_recognizer(&model_dir, threads) {
             Ok(r) => r,
             Err(e) => {
+                log::error!("model load failed: {e:#}");
                 set_status(&app, Status::Error { message: format!("{e:#}") });
                 return;
             }
@@ -139,13 +145,14 @@ fn load_models_in_background(app: AppHandle) {
             .and_then(|path| match speakers::load_extractor(&path) {
                 Ok(x) => Some(Arc::new(x)),
                 Err(e) => {
-                    eprintln!("{e:#}");
+                    log::warn!("speaker model not loaded: {e:#}");
                     None
                 }
             });
         let has_speakers = extractor.is_some();
         *state.speaker_extractor.lock().unwrap() = extractor;
 
+        log::info!("models ready: {model}, speakers: {has_speakers}, threads: {threads}");
         set_status(&app, Status::Ready { model, speakers: has_speakers });
     });
 }
@@ -169,17 +176,26 @@ struct PipelineOptions {
     transcript: Option<SharedTranscript>,
 }
 
-/// Starts one capture + recognition thread. Returns the device name.
+/// Starts capture (its own supervisor thread) plus a recognition thread.
+/// Returns the device name.
 fn start_pipeline(
     app: &AppHandle,
     recognizer: asr::SharedRecognizer,
     opts: PipelineOptions,
 ) -> Result<(Pipeline, String), String> {
     let stop = Arc::new(AtomicBool::new(false));
-    let (ready_tx, ready_rx) = crossbeam_channel::bounded::<Result<String, String>>(1);
+    // ~10 s of audio chunks of headroom before we start dropping.
+    let (tx, rx) = crossbeam_channel::bounded::<asr::AudioChunk>(1000);
+    let source = opts.source;
+    let notice_app = app.clone();
+    let device = audio::spawn_capture(source, tx, stop.clone(), move |name| {
+        let _ = notice_app.emit("notice", format!("Audio switched to {name}"));
+    })
+    .map_err(|e| format!("{e:#}"))?;
+    log::info!("{source:?} capture started on '{device}'");
+
     let app = app.clone();
     let thread_stop = stop.clone();
-
     let handle = std::thread::spawn(move || {
         let PipelineOptions {
             source,
@@ -188,18 +204,7 @@ fn start_pipeline(
             transcript,
         } = opts;
 
-        // ~10 s of audio chunks of headroom before we start dropping.
-        let (tx, rx) = crossbeam_channel::bounded::<Vec<f32>>(1000);
-        let capture = match audio::open(source, tx) {
-            Ok(c) => c,
-            Err(e) => {
-                let _ = ready_tx.send(Err(format!("{e:#}")));
-                return;
-            }
-        };
-        let _ = ready_tx.send(Ok(capture.device_name.clone()));
-
-        asr::run(&recognizer, rx, capture.sample_rate, &thread_stop, |c| {
+        asr::run(&recognizer, rx, &thread_stop, |c| {
             if !c.is_final {
                 let _ = app.emit(
                     "caption",
@@ -237,20 +242,9 @@ fn start_pipeline(
                 );
             }
         });
-        drop(capture);
     });
 
-    match ready_rx.recv() {
-        Ok(Ok(device)) => Ok((Pipeline { stop, handle }, device)),
-        Ok(Err(e)) => {
-            let _ = handle.join();
-            Err(e)
-        }
-        Err(_) => {
-            let _ = handle.join();
-            Err("audio thread exited unexpectedly".to_string())
-        }
-    }
+    Ok((Pipeline { stop, handle }, device))
 }
 
 #[tauri::command]
@@ -307,9 +301,14 @@ fn start(
                 devices.push(device);
             }
             Err(e) => {
+                log::warn!("{source:?} start failed: {e}");
                 state.pipelines.lock().unwrap().extend(started);
                 stop_all(&state);
-                return Err(format!("{source:?}: {e}"));
+                let what = match source {
+                    Source::Mic => "Microphone",
+                    Source::System => "System audio",
+                };
+                return Err(format!("{what}: {e}"));
             }
         }
     }
@@ -330,6 +329,18 @@ fn stop(state: State<AppState>) {
 #[tauri::command]
 fn get_status(state: State<AppState>) -> Option<Status> {
     state.status.lock().unwrap().clone()
+}
+
+/// `LIVE_CAPTIONS_AUTOSTART=1` starts captions as soon as the model is ready
+/// (for automated checks and kiosk-style use).
+#[tauri::command]
+fn autostart_requested() -> bool {
+    std::env::var("LIVE_CAPTIONS_AUTOSTART").is_ok_and(|v| v == "1")
+}
+
+#[tauri::command]
+fn take_notices(state: State<AppState>) -> Vec<String> {
+    std::mem::take(&mut *state.notices.lock().unwrap())
 }
 
 /// Opens the transcripts folder (or highlights the current file in it).
@@ -357,7 +368,7 @@ fn open_transcripts(app: AppHandle, state: State<AppState>) -> Result<(), String
 fn set_click_through_impl(app: &AppHandle, enabled: bool) {
     if let Some(window) = app.get_webview_window("main") {
         if let Err(e) = window.set_ignore_cursor_events(enabled) {
-            eprintln!("set_ignore_cursor_events failed: {e}");
+            log::warn!("set_ignore_cursor_events failed: {e}");
             return;
         }
     }
@@ -383,8 +394,57 @@ fn toggle_visibility(app: &AppHandle) {
             let _ = window.hide();
         } else {
             let _ = window.show();
+            let _ = window.set_focus();
         }
     }
+}
+
+/// First launch: put the overlay at the bottom centre of the screen, where
+/// subtitles usually are. Later launches restore the saved position.
+fn place_on_first_run(app: &tauri::App) {
+    let saved = app
+        .path()
+        .app_config_dir()
+        .map(|d| d.join(tauri_plugin_window_state::DEFAULT_FILENAME).exists())
+        .unwrap_or(false);
+    let Some(window) = app.get_webview_window("main") else { return };
+    if saved {
+        return;
+    }
+    let (Ok(Some(monitor)), Ok(size)) = (window.current_monitor(), window.outer_size()) else {
+        return;
+    };
+    let area = monitor.work_area();
+    let x = area.position.x + (area.size.width as i32 - size.width as i32) / 2;
+    let y = area.position.y + area.size.height as i32 - size.height as i32 - (48.0 * monitor.scale_factor()) as i32;
+    let _ = window.set_position(tauri::PhysicalPosition::new(x, y.max(area.position.y)));
+}
+
+/// Registers the global hotkeys; a hotkey taken by another app is reported, not fatal.
+fn register_shortcuts(app: &tauri::App, shortcuts: &[(Shortcut, String)]) {
+    for (shortcut, label) in shortcuts {
+        if let Err(e) = app.global_shortcut().register(*shortcut) {
+            log::warn!("hotkey {label} unavailable: {e}");
+            app.state::<AppState>()
+                .notices
+                .lock()
+                .unwrap()
+                .push(format!("Hotkey {label} is used by another app"));
+        }
+    }
+}
+
+/// "ctrl+shift+KeyL" -> "Ctrl+Shift+L" (Cmd on macOS).
+fn hotkey_label(spec: &str) -> String {
+    spec.split('+')
+        .map(|part| match part {
+            "ctrl" => "Ctrl".to_string(),
+            "super" => "Cmd".to_string(),
+            "shift" => "Shift".to_string(),
+            key => key.trim_start_matches("Key").to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("+")
 }
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
@@ -423,12 +483,33 @@ pub fn run() {
     let lock_shortcut: Shortcut = LOCK_SHORTCUT.parse().expect("valid shortcut");
     let capture_shortcut: Shortcut = CAPTURE_SHORTCUT.parse().expect("valid shortcut");
 
+    let shortcuts = vec![
+        (lock_shortcut, hotkey_label(LOCK_SHORTCUT)),
+        (capture_shortcut, hotkey_label(CAPTURE_SHORTCUT)),
+    ];
+
     tauri::Builder::default()
+        // Must be first: a second launch just brings the running overlay forward.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                .level(log::LevelFilter::Info)
+                .max_file_size(2_000_000)
+                .build(),
+        )
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::POSITION | StateFlags::SIZE)
+                .build(),
+        )
         .plugin(tauri_plugin_opener::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_shortcuts([lock_shortcut, capture_shortcut])
-                .expect("register shortcuts")
                 .with_handler(move |app, shortcut, event| {
                     if event.state != ShortcutState::Pressed {
                         return;
@@ -442,7 +523,10 @@ pub fn run() {
                 .build(),
         )
         .manage(AppState::default())
-        .setup(|app| {
+        .setup(move |app| {
+            log::info!("Live Captions {} starting", app.package_info().version);
+            register_shortcuts(app, &shortcuts);
+            place_on_first_run(app);
             setup_tray(app)?;
             load_models_in_background(app.handle().clone());
             Ok(())
@@ -451,6 +535,8 @@ pub fn run() {
             start,
             stop,
             get_status,
+            take_notices,
+            autostart_requested,
             open_transcripts,
             set_click_through
         ])

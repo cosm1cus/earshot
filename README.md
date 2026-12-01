@@ -1,57 +1,82 @@
 # Live Captions
 
-Живі англійські субтитри поверх усіх вікон: Windows і macOS (Apple Silicon).
-Розпізнавання повністю локальне — звук нікуди не відправляється.
+Живі англійські субтитри поверх усіх вікон для дзвінків, відео й будь-якого звуку на комп'ютері.
+Windows 10/11 і macOS 14.2+ (Apple Silicon). Розпізнавання повністю локальне: звук нікуди не відправляється.
 
+- субтитри з затримкою ~0.5 с, з пунктуацією та великими літерами;
+- **Speakers** — підписи `Speaker 1`, `Speaker 2`… за голосом;
+- **Save .txt** — транскрипт кожної сесії в `Documents/Live Captions/`;
+- клік крізь оверлей, гарячі клавіші, іконка в треї / рядку меню.
+
+## Встановлення
+
+### Windows
+Запусти `Live Captions_1.0.0_x64-setup.exe` (права адміністратора не потрібні). Моделі вже всередині.
+Зібрати інсталятор самому: `powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1` → `dist-installers\`.
+
+### macOS (MacBook, Apple Silicon)
+Збирається на самому Mac однією командою (доставить Rust/Node, якщо їх немає, і завантажить моделі):
+```bash
+bash scripts/build-mac.sh --install
+```
+Результат: `/Applications/Live Captions.app` і `.dmg` у `dist-installers/`. Покроково — [docs/MAC.md](docs/MAC.md).
+
+Перший запуск:
+- **Microphone** — macOS спитає дозвіл на мікрофон.
+- **System audio** — увімкни Live Captions у *System Settings → Privacy & Security → Screen & System Audio Recording* (розділ *System Audio Recording Only*) і натисни Start ще раз.
+
+## Користування
+Наведи мишу на оверлей — з'явиться панель:
+
+| Кнопка | Що робить |
+|---|---|
+| джерело | **System audio** (те, що чуєш у навушниках/колонках), **Microphone**, **System + Mic** (мітки `YOU` / інші) |
+| Start / Stop | старт/стоп субтитрів |
+| Speakers | підписувати різних людей за голосом |
+| Save .txt | зберігати транскрипт; 📁 відкриває папку |
+| A− / A+ | розмір тексту |
+| 🔒 Lock | клік крізь оверлей (панель ховається) |
+
+| Гаряча клавіша | Windows | macOS |
+|---|---|---|
+| Заблокувати / розблокувати оверлей | `Ctrl+Shift+L` | `⌘⇧L` |
+| Старт / стоп | `Ctrl+Shift+K` | `⌘⇧K` |
+
+Оверлей перетягується за ⠿ або за тло, розмір — за краї; позиція запам'ятовується.
+Якщо змінився аудіопристрій (підключив навушники), захоплення само переключиться на новий.
+
+Логи для діагностики: Windows `%LOCALAPPDATA%\com.livecaptions.desktop\logs`, macOS `~/Library/Logs/com.livecaptions.desktop`.
+
+## Як це працює
 **Стек:** Tauri 2 (Rust + TypeScript) · [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) · [cpal](https://github.com/RustAudio/cpal)
 
 ```
-мік / системний звук (cpal) → mono → resample 16 kHz → sherpa-onnx streaming ASR
-   → події "caption" (partial / final) → прозорий оверлей (WebView)
+мік / системний звук (cpal) → mono → 16 kHz → Nemotron Speech Streaming 0.6B (sherpa-onnx, CPU)
+   → рядки субтитрів → TitaNet (голос) → Speaker N → оверлей + .txt
 ```
 
-## Джерела звуку
-- **System audio** — те, що грає в колонках/навушниках (Zoom, Teams, YouTube).
-  Windows: WASAPI loopback. macOS 14.4+: Core Audio process tap (при першому запуску macOS попросить дозвіл).
-- **Microphone** — пристрій вводу за замовчуванням.
-- **System + Mic** — обидва потоки одночасно, з мітками `THEM` / `YOU`.
+- `src-tauri/src/audio.rs` — захоплення (WASAPI loopback / macOS process tap), перепідключення при зміні пристрою.
+- `src-tauri/src/asr.rs` — потокове розпізнавання.
+- `src-tauri/src/speakers.rs` — розпізнавання співрозмовників.
+- `src-tauri/src/lib.rs` — команди, трей, гарячі клавіші; `src/` — інтерфейс оверлею.
 
-## Модель
-За замовчуванням — NVIDIA Nemotron Speech Streaming EN 0.6B (int8, чанк 560 мс), з пунктуацією та регістром.
+Моделі (`scripts/download-models.*`): NVIDIA Nemotron Speech Streaming EN 0.6B int8 (чанк 560 мс) і NVIDIA TitaNet Small.
+Застосунок шукає їх у `LIVE_CAPTIONS_MODEL_DIR`, `<app data>/models`, у ресурсах застосунку і в `./models`.
 
-```bash
-mkdir -p models && cd models
-curl -LO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25.tar.bz2
-tar xjf sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25.tar.bz2
-```
-
-Підходить будь-яка **streaming transducer** модель sherpa-onnx (папка з `encoder*.onnx`, `decoder*.onnx`, `joiner*.onnx`, `tokens.txt`).
-Є варіанти з чанком 80 / 160 / 1120 мс: менший чанк — менша затримка, але більше навантаження на CPU.
-
-Де застосунок шукає модель (перша знайдена папка з `tokens.txt`):
-1. змінна середовища `LIVE_CAPTIONS_MODEL_DIR`
-2. `<app data>/models` (Windows: `%APPDATA%\com.livecaptions.app\models`, macOS: `~/Library/Application Support/com.livecaptions.app/models`)
-3. `<resources>/models` поруч зі встановленим застосунком
-4. `./models` у репозиторії (режим розробки)
-
-## Запуск
-Потрібно: Rust, Node.js, [передумови Tauri](https://tauri.app/start/prerequisites/).
-
+## Розробка
 ```bash
 npm install
-npm run tauri dev      # розробка
-npm run tauri build    # інсталятор (.msi/.exe на Windows, .dmg на macOS)
+bash scripts/download-models.sh      # або scripts\download-models.ps1
+npm run tauri dev                    # Windows: scripts\dev.ps1
 ```
 
+## Якість
+Перевірено на 1 год 46 хв реальних записів (наради AMI, акценти EdAcc, звіти Earnings-22):
+WER 10–14% на звітах компаній з акцентами, 17–24% у розмовах і на нарадах (середнє 19.4%);
+точність підписів мовців 77–82% на нарадах на 4 особи і 95% у розмовах двох людей; затримка ~0.5 с.
+Деталі й відтворення: [scripts/eval/README.md](scripts/eval/README.md), [docs/PROGRESS.md](docs/PROGRESS.md).
+
 ## GPU (експериментально, Windows + NVIDIA)
-Звичайна збірка працює на CPU. Є feature `cuda`, яка лінкує sherpa-onnx з CUDA
-(`--no-default-features --features cuda` + `SHERPA_ONNX_LIB_DIR`). Моделі int8 на GPU
-не прискорюються, потрібна float-версія (`scripts/eval/dequantize_onnx.py`).
-Деталі, результати і стан — у [docs/PROGRESS.md](docs/PROGRESS.md).
-
-## Оцінка якості
-Прогін на реальних записах (наради, акценти, звіти компаній): [scripts/eval/README.md](scripts/eval/README.md).
-
-## Керування
-Наведи мишу на оверлей — з'явиться панель: джерело звуку, Start/Stop, розмір шрифту, Clear, вихід.
-Перетягування — за значок ⠿ або будь-де на тлі. Розмір вікна змінюється за краї.
+Звичайна збірка працює на CPU і цього достатньо (≈5× швидше за реальний час на i5-12400F).
+Feature `cuda` лінкує sherpa-onnx з CUDA (`--no-default-features --features cuda` + `SHERPA_ONNX_LIB_DIR`);
+стан і результати — у [docs/PROGRESS.md](docs/PROGRESS.md).

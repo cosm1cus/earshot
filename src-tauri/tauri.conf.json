@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Live Captions",
-  "version": "0.1.0",
-  "identifier": "com.livecaptions.app",
+  "version": "1.0.0",
+  "identifier": "com.livecaptions.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -24,8 +24,7 @@
         "alwaysOnTop": true,
         "shadow": false,
         "resizable": true,
-        "center": false,
-        "y": 40
+        "visibleOnAllWorkspaces": true
       }
     ],
     "security": {
@@ -36,12 +35,33 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Live Captions",
+    "category": "Productivity",
+    "shortDescription": "Live English captions for calls and videos",
+    "longDescription": "Shows live English subtitles for any audio on your computer, with speaker labels and saved transcripts. Everything runs locally.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "resources": {
+      "../models/nemotron-streaming-en-0.6b-560ms/encoder.int8.onnx": "models/nemotron-streaming-en-0.6b-560ms/encoder.int8.onnx",
+      "../models/nemotron-streaming-en-0.6b-560ms/decoder.int8.onnx": "models/nemotron-streaming-en-0.6b-560ms/decoder.int8.onnx",
+      "../models/nemotron-streaming-en-0.6b-560ms/joiner.int8.onnx": "models/nemotron-streaming-en-0.6b-560ms/joiner.int8.onnx",
+      "../models/nemotron-streaming-en-0.6b-560ms/tokens.txt": "models/nemotron-streaming-en-0.6b-560ms/tokens.txt",
+      "../models/speaker/nemo_en_titanet_small.onnx": "models/speaker/nemo_en_titanet_small.onnx"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "compression": "zlib"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "14.2",
+      "signingIdentity": "-"
+    }
   }
 }

@@ -28,3 +28,6 @@ dist-ssr
 
 # Evaluation audio (downloaded by scripts)
 /testdata/
+
+# Built installers
+/dist-installers/

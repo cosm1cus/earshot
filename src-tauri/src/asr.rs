@@ -1,5 +1,7 @@
 //! Streaming speech recognition with sherpa-onnx.
 
+use std::collections::VecDeque;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -68,12 +70,13 @@ pub fn load_recognizer(model_dir: &Path, num_threads: i32) -> Result<OnlineRecog
             ..Default::default()
         },
         decoding_method: Some("greedy_search".to_string()),
+        // Caption lines are cut by `run` from word timings. The model's own
+        // endpoint resets the encoder state, which can swallow the first word
+        // after a short pause, so it is only used after long silence.
         enable_endpoint: true,
-        // Close a caption line after this much silence once words were recognized.
         rule1_min_trailing_silence: 2.4,
-        rule2_min_trailing_silence: 0.8,
-        // Force a line break for very long monologues.
-        rule3_min_utterance_length: 15.0,
+        rule2_min_trailing_silence: 2.4,
+        rule3_min_utterance_length: 60.0,
         ..Default::default()
     };
     OnlineRecognizer::create(&config)
@@ -93,94 +96,195 @@ pub struct Caption {
     pub token_times: Vec<f32>,
 }
 
-/// Keep at most this much audio per line for speaker identification.
-const MAX_LINE_SAMPLES: usize = (ASR_SAMPLE_RATE * 30) as usize;
+/// Mono audio at the capture device's sample rate (resampled to 16 kHz here).
+pub struct AudioChunk {
+    pub rate: u32,
+    pub samples: Vec<f32>,
+}
 
-/// Feeds audio from `rx` into a new recognition stream until `stop` is set or
-/// the sender is dropped. Calls `emit` for every partial change and final line.
+/// Pause after the last word that closes a caption line. Measured in fed
+/// audio, which runs ahead of the decoded words by the model's latency
+/// (~0.6 s), so this is ~0.9 s of real silence. `LIVE_CAPTIONS_LINE_GAP` overrides it.
+const LINE_GAP_SECS: f32 = 1.5;
+
+fn line_gap_secs() -> f32 {
+    std::env::var("LIVE_CAPTIONS_LINE_GAP")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(LINE_GAP_SECS)
+}
+/// A line longer than this is closed before the word being spoken.
+const MAX_LINE_SECS: f32 = 15.0;
+/// Audio kept around for slicing out finished lines (speaker identification).
+const AUDIO_KEEP_SECS: f32 = 45.0;
+/// Loopback delivers nothing while the system is silent; after this long
+/// without audio, silence is fed so lines can still close.
+const SILENCE_FILL_AFTER: Duration = Duration::from_millis(300);
+
+/// Recent 16 kHz audio addressed by absolute time since the stream started.
+struct AudioHistory {
+    samples: VecDeque<f32>,
+    /// Absolute index of `samples[0]`.
+    start: u64,
+}
+
+impl AudioHistory {
+    fn push(&mut self, chunk: &[f32]) {
+        self.samples.extend(chunk);
+        let keep = (AUDIO_KEEP_SECS * ASR_SAMPLE_RATE as f32) as usize;
+        if self.samples.len() > keep {
+            let drop = self.samples.len() - keep;
+            self.samples.drain(..drop);
+            self.start += drop as u64;
+        }
+    }
+
+    fn start_secs(&self) -> f32 {
+        self.start as f32 / ASR_SAMPLE_RATE as f32
+    }
+
+    fn slice(&mut self, from_secs: f32, to_secs: f32) -> Vec<f32> {
+        let idx = |t: f32| ((t * ASR_SAMPLE_RATE as f32) as u64).saturating_sub(self.start) as usize;
+        let len = self.samples.len();
+        let (a, b) = (idx(from_secs).min(len), idx(to_secs).min(len));
+        self.samples.make_contiguous()[a..b.max(a)].to_vec()
+    }
+}
+
+/// Feeds audio from `rx` into a recognition stream until `stop` is set or the
+/// sender is dropped. Calls `emit` for every partial change and finished line.
+/// The input sample rate may change between chunks (e.g. after a device switch).
 pub fn run(
     recognizer: &OnlineRecognizer,
-    rx: Receiver<Vec<f32>>,
-    input_rate: u32,
+    rx: Receiver<AudioChunk>,
     stop: &AtomicBool,
     mut emit: impl FnMut(Caption),
 ) {
     let stream = recognizer.create_stream();
-    let resampler = (input_rate != ASR_SAMPLE_RATE)
-        .then(|| LinearResampler::create(input_rate as i32, ASR_SAMPLE_RATE as i32))
-        .flatten();
-    let silence = vec![0.0f32; (ASR_SAMPLE_RATE / 10) as usize];
-    let mut last_partial = String::new();
-    let mut line_audio: Vec<f32> = Vec::new();
+    let mut resampler: Option<(u32, LinearResampler)> = None;
+    let silence = vec![0.0f32; (ASR_SAMPLE_RATE as f32 * SILENCE_FILL_AFTER.as_secs_f32()) as usize];
+    let mut history = AudioHistory { samples: VecDeque::new(), start: 0 };
     let mut fed_samples: u64 = 0;
+    // Tokens of the current model segment already emitted as finished lines.
+    let mut committed = 0usize;
+    let mut last_line_end = 0.0f32;
+    let mut last_partial = String::new();
+    let line_gap = line_gap_secs();
 
     while !stop.load(Ordering::Relaxed) {
-        match rx.recv_timeout(Duration::from_millis(100)) {
+        let samples = match rx.recv_timeout(SILENCE_FILL_AFTER) {
             Ok(first) => {
-                // Batch everything that is already queued.
-                let mut samples = first;
+                // Batch everything that is already queued at the same rate.
+                let rate = first.rate;
+                let mut samples = first.samples;
                 while let Ok(more) = rx.try_recv() {
-                    samples.extend_from_slice(&more);
+                    if more.rate == rate {
+                        samples.extend_from_slice(&more.samples);
+                    }
                 }
-                let samples = match &resampler {
-                    Some(r) => r.resample(&samples, false),
-                    None => samples,
-                };
-                stream.accept_waveform(ASR_SAMPLE_RATE as i32, &samples);
-                push_capped(&mut line_audio, &samples);
-                fed_samples += samples.len() as u64;
+                if rate == ASR_SAMPLE_RATE {
+                    samples
+                } else {
+                    if resampler.as_ref().is_none_or(|(r, _)| *r != rate) {
+                        resampler = LinearResampler::create(rate as i32, ASR_SAMPLE_RATE as i32)
+                            .map(|r| (rate, r));
+                    }
+                    match &resampler {
+                        Some((_, r)) => r.resample(&samples, false),
+                        None => continue,
+                    }
+                }
             }
-            // Loopback delivers nothing while the system is silent; feed silence
-            // so endpoint detection can still close the current line.
-            Err(RecvTimeoutError::Timeout) => {
-                stream.accept_waveform(ASR_SAMPLE_RATE as i32, &silence);
-                push_capped(&mut line_audio, &silence);
-                fed_samples += silence.len() as u64;
-            }
+            Err(RecvTimeoutError::Timeout) => silence.clone(),
             Err(RecvTimeoutError::Disconnected) => break,
-        }
+        };
+        stream.accept_waveform(ASR_SAMPLE_RATE as i32, &samples);
+        history.push(&samples);
+        fed_samples += samples.len() as u64;
 
         while recognizer.is_ready(&stream) {
             recognizer.decode(&stream);
         }
 
-        let end_secs = fed_samples as f32 / ASR_SAMPLE_RATE as f32;
-        let result = recognizer.get_result(&stream);
-        let text = result
-            .as_ref()
-            .map(|r| r.text.trim().to_string())
-            .unwrap_or_default();
-
-        if recognizer.is_endpoint(&stream) {
-            let audio = std::mem::take(&mut line_audio);
-            if !text.is_empty() {
-                let line_start = end_secs - audio.len() as f32 / ASR_SAMPLE_RATE as f32;
-                let (tokens, token_times) = match result {
-                    Some(r) => {
-                        // Timestamps are relative to the segment start the model
-                        // reports; shift them so they index into `audio`.
-                        let shift = r.start_time.unwrap_or(line_start) - line_start;
-                        let times = r
-                            .timestamps
-                            .unwrap_or_default()
-                            .into_iter()
-                            .map(|t| (t + shift).max(0.0))
-                            .collect();
-                        (r.tokens, times)
-                    }
-                    None => (Vec::new(), Vec::new()),
-                };
-                emit(Caption { text, is_final: true, audio, end_secs, tokens, token_times });
+        let now = fed_samples as f32 / ASR_SAMPLE_RATE as f32;
+        let (tokens, times) = match recognizer.get_result(&stream) {
+            Some(r) => {
+                let seg_start = r.start_time.unwrap_or(0.0);
+                let times: Vec<f32> = r.timestamps.unwrap_or_default().iter().map(|t| seg_start + t).collect();
+                (r.tokens, times)
             }
-            recognizer.reset(&stream);
-            last_partial.clear();
-        } else if text != last_partial {
-            last_partial = text.clone();
+            None => (Vec::new(), Vec::new()),
+        };
+        let usable = tokens.len().min(times.len());
+        committed = committed.min(usable);
+        // Punctuation that closes the previous sentence can arrive after its
+        // line was finished; never start a new line with it.
+        while committed < usable && is_punctuation(&tokens[committed]) {
+            committed += 1;
+        }
+
+        let mut finish = |range: Range<usize>, history: &mut AudioHistory, last_line_end: &mut f32| {
+            let text = tokens[range.clone()].concat().trim().to_string();
+            if text.is_empty() {
+                return;
+            }
+            let first = times[range.start];
+            let last = times[range.end - 1];
+            let start = (first - 0.4).max(*last_line_end).max(history.start_secs());
+            let end = (last + 0.6).min(now).max(start);
+            let audio = history.slice(start, end);
+            let token_times = times[range.clone()].iter().map(|t| (t - start).max(0.0)).collect();
+            *last_line_end = end;
             emit(Caption {
                 text,
+                is_final: true,
+                audio,
+                end_secs: end,
+                tokens: tokens[range].to_vec(),
+                token_times,
+            });
+        };
+
+        if committed < usable {
+            let first = times[committed];
+            let last = times[usable - 1];
+            if now - last >= line_gap {
+                finish(committed..usable, &mut history, &mut last_line_end);
+                committed = usable;
+            } else if last - first > MAX_LINE_SECS {
+                // Long monologue: break at the longest pause between words in
+                // the second half of the line (the latest one on ties).
+                let half = first + MAX_LINE_SECS / 2.0;
+                let best = (committed + 1..usable)
+                    .filter(|&k| tokens[k].starts_with(' ') && times[k] >= half)
+                    .max_by(|&a, &b| (times[a] - times[a - 1]).total_cmp(&(times[b] - times[b - 1])).then(a.cmp(&b)));
+                if let Some(k) = best {
+                    finish(committed..k, &mut history, &mut last_line_end);
+                    committed = k;
+                }
+            }
+        }
+
+        if recognizer.is_endpoint(&stream) {
+            if committed < usable {
+                finish(committed..usable, &mut history, &mut last_line_end);
+            }
+            recognizer.reset(&stream);
+            committed = 0;
+        }
+
+        let partial = if committed < usable {
+            tokens[committed..usable].concat().trim().to_string()
+        } else {
+            String::new()
+        };
+        if partial != last_partial {
+            last_partial = partial.clone();
+            emit(Caption {
+                text: partial,
                 is_final: false,
                 audio: Vec::new(),
-                end_secs,
+                end_secs: now,
                 tokens: Vec::new(),
                 token_times: Vec::new(),
             });
@@ -188,11 +292,9 @@ pub fn run(
     }
 }
 
-fn push_capped(buf: &mut Vec<f32>, samples: &[f32]) {
-    buf.extend_from_slice(samples);
-    if buf.len() > MAX_LINE_SAMPLES {
-        buf.drain(..buf.len() - MAX_LINE_SAMPLES);
-    }
+fn is_punctuation(token: &str) -> bool {
+    let t = token.trim();
+    !t.is_empty() && t.chars().all(|c| c.is_ascii_punctuation())
 }
 
 /// Shared handle to the loaded recognizer.
@@ -220,18 +322,18 @@ mod tests {
             let rate = wave.sample_rate() as u32;
             let (tx, rx) = crossbeam_channel::unbounded();
             for chunk in wave.samples().chunks((rate / 50) as usize) {
-                tx.send(chunk.to_vec()).unwrap();
+                tx.send(AudioChunk { rate, samples: chunk.to_vec() }).unwrap();
             }
             // 2 s of trailing silence so the endpoint fires, then hang up.
             for _ in 0..100 {
-                tx.send(vec![0.0; (rate / 50) as usize]).unwrap();
+                tx.send(AudioChunk { rate, samples: vec![0.0; (rate / 50) as usize] }).unwrap();
             }
             drop(tx);
 
             let stop = AtomicBool::new(false);
             let mut finals = Vec::new();
             let t = std::time::Instant::now();
-            run(&recognizer, rx, rate, &stop, |c| {
+            run(&recognizer, rx, &stop, |c| {
                 if c.is_final {
                     finals.push(c.text);
                 }

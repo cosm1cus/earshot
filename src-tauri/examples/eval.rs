@@ -85,24 +85,24 @@ fn main() -> anyhow::Result<()> {
             .collect(),
         None => {
             let samples = all_samples.clone();
-            let (tx, rx) = crossbeam_channel::bounded::<Vec<f32>>(2);
+            let (tx, rx) = crossbeam_channel::bounded::<asr::AudioChunk>(2);
             let chunk = (rate / 50) as usize;
             let producer = std::thread::spawn(move || {
                 for c in samples.chunks(chunk) {
-                    if tx.send(c.to_vec()).is_err() {
+                    if tx.send(asr::AudioChunk { rate, samples: c.to_vec() }).is_err() {
                         return;
                     }
                 }
                 // Trailing silence so the last line gets closed.
                 for _ in 0..150 {
-                    let _ = tx.send(vec![0.0; chunk]);
+                    let _ = tx.send(asr::AudioChunk { rate, samples: vec![0.0; chunk] });
                 }
             });
             let mut lines = Vec::new();
             // Caption delay: audio time when a word first shows up minus when it was spoken.
             let mut partial_history: Vec<(f32, usize)> = Vec::new(); // (audio time, words shown)
             let stop = AtomicBool::new(false);
-            asr::run(recognizer.as_ref().unwrap(), rx, rate, &stop, |c| {
+            asr::run(recognizer.as_ref().unwrap(), rx, &stop, |c| {
                 if !c.is_final {
                     partial_history.push((c.end_secs, c.text.split_whitespace().count()));
                     return;

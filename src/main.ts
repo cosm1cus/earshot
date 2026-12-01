@@ -36,6 +36,7 @@ const saveBtn = $<HTMLButtonElement>("save");
 const lockBadge = $<HTMLElement>("lock-badge");
 
 let running = false;
+let autostartDone = false;
 let busy = false;
 let modelReady = false;
 let speakersAvailable = false;
@@ -103,12 +104,23 @@ function lineEl(speaker: string | null, text: string, partial: boolean): HTMLEle
   return p;
 }
 
+/** Drops whole old lines that do not fit, instead of showing them cut in half. */
+function fitLines() {
+  const style = getComputedStyle(captionsEl);
+  const room = captionsEl.clientHeight - parseFloat(style.paddingTop || "0") - parseFloat(style.paddingBottom || "0");
+  const used = () => Array.from(captionsEl.children).reduce((h, el) => h + (el as HTMLElement).offsetHeight, 0);
+  while (captionsEl.childElementCount > 1 && used() > room) {
+    captionsEl.firstElementChild?.remove();
+  }
+}
+
 function render() {
   captionsEl.replaceChildren();
   for (const f of finals) captionsEl.appendChild(lineEl(f.speaker, f.text, false));
   for (const text of partials.values()) {
     if (text) captionsEl.appendChild(lineEl(null, text, true));
   }
+  fitLines();
   if (!captionsEl.childElementCount) {
     const hint = document.createElement("p");
     hint.className = "line hint";
@@ -145,6 +157,12 @@ function onStatus(s: Status | null) {
     if (!s.speakers) speakersBtn.title = "Speaker model not found (models/speaker/*.onnx)";
     applySettings();
     if (!running) setStatus(`Model: ${s.model}`);
+    if (!running && !autostartDone) {
+      autostartDone = true;
+      invoke<boolean>("autostart_requested").then((yes) => {
+        if (yes) void toggle();
+      });
+    }
   } else {
     setStatus(s.message, true);
   }
@@ -202,9 +220,19 @@ function onClickThrough(locked: boolean) {
   }
 }
 
+/** Hotkeys are Cmd-based on macOS; the HTML is written with Windows labels. */
+function localizeHotkeys() {
+  if (!navigator.userAgent.includes("Mac")) return;
+  const mac = (s: string) => s.split("Ctrl+Shift+").join("⌘⇧");
+  document.querySelectorAll<HTMLElement>("[title]").forEach((el) => (el.title = mac(el.title)));
+  lockBadge.textContent = mac(lockBadge.textContent ?? "");
+}
+
 window.addEventListener("DOMContentLoaded", async () => {
+  localizeHotkeys();
   applySettings();
   render();
+  window.addEventListener("resize", render);
 
   toggleBtn.addEventListener("click", toggle);
   sourceSel.addEventListener("change", () => {
@@ -228,11 +256,13 @@ window.addEventListener("DOMContentLoaded", async () => {
     settings.fontSize = Math.max(14, settings.fontSize - 2);
     applySettings();
     saveSettings();
+    render();
   });
   $("bigger").addEventListener("click", () => {
     settings.fontSize = Math.min(72, settings.fontSize + 2);
     applySettings();
     saveSettings();
+    render();
   });
   $("clear").addEventListener("click", () => {
     finals.length = 0;
@@ -246,6 +276,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   await listen<Status>("status", (e) => onStatus(e.payload));
   await listen<boolean>("click-through", (e) => onClickThrough(e.payload));
   await listen("toggle-capture", () => toggle());
+  await listen<string>("notice", (e) => setStatus(e.payload));
+  for (const notice of await invoke<string[]>("take_notices")) setStatus(notice, true);
   // The model may have finished loading before we subscribed.
   onStatus(await invoke<Status | null>("get_status"));
 });

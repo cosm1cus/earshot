@@ -3,12 +3,22 @@
 //! cpal handles both platforms:
 //! - Windows: opening an output device as input enables WASAPI loopback.
 //! - macOS 14.4+: opening an output device as input creates a Core Audio process tap.
+//!
+//! Capture runs on a supervisor thread that follows the system default device:
+//! plugging in headphones or switching the output mid-call reopens the stream
+//! on the new device instead of silently capturing nothing.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 use crossbeam_channel::Sender;
 use serde::{Deserialize, Serialize};
+
+use crate::asr::AudioChunk as Chunk;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -19,24 +29,100 @@ pub enum Source {
     System,
 }
 
-/// A running capture. Dropping it stops the stream.
-///
-/// `cpal::Stream` is not `Send` on every platform, so keep this on the thread
-/// that created it.
-pub struct Capture {
-    _stream: cpal::Stream,
-    pub sample_rate: u32,
-    pub device_name: String,
+/// How often the supervisor checks whether the default device changed.
+const DEVICE_POLL: Duration = Duration::from_secs(2);
+
+/// Starts capturing `source` on a background thread until `stop` is set.
+/// Returns the initial device name, or an error if no device could be opened.
+/// `on_switch` is called with the new device name after a reconnect.
+pub fn spawn_capture(
+    source: Source,
+    tx: Sender<Chunk>,
+    stop: Arc<AtomicBool>,
+    on_switch: impl Fn(String) + Send + 'static,
+) -> Result<String> {
+    let (ready_tx, ready_rx) = crossbeam_channel::bounded::<Result<String, String>>(1);
+    std::thread::Builder::new()
+        .name(format!("capture-{source:?}"))
+        .spawn(move || supervise(source, tx, stop, ready_tx, on_switch))?;
+    match ready_rx.recv() {
+        Ok(Ok(name)) => Ok(name),
+        Ok(Err(e)) => Err(anyhow!(e)),
+        Err(_) => Err(anyhow!("audio thread exited unexpectedly")),
+    }
 }
 
-/// Opens the default device for `source` and sends mono chunks to `tx`.
-pub fn open(source: Source, tx: Sender<Vec<f32>>) -> Result<Capture> {
+fn supervise(
+    source: Source,
+    tx: Sender<Chunk>,
+    stop: Arc<AtomicBool>,
+    ready_tx: Sender<Result<String, String>>,
+    on_switch: impl Fn(String),
+) {
+    let failed = Arc::new(AtomicBool::new(false));
+    let mut current = match open(source, tx.clone(), failed.clone()) {
+        Ok(c) => {
+            let _ = ready_tx.send(Ok(c.device_name.clone()));
+            Some(c)
+        }
+        Err(e) => {
+            let _ = ready_tx.send(Err(format!("{e:#}")));
+            return;
+        }
+    };
+
+    let mut last_poll = Instant::now();
+    while !stop.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(100));
+        let broken = failed.load(Ordering::Relaxed) || current.is_none();
+        let poll_due = last_poll.elapsed() >= DEVICE_POLL;
+        if !broken && !poll_due {
+            continue;
+        }
+        last_poll = Instant::now();
+        let default_id = default_device(source).and_then(|d| d.id().ok());
+        let changed = match (&current, &default_id) {
+            (Some(c), Some(id)) => c.device_id.as_ref() != Some(id),
+            _ => false,
+        };
+        if !broken && !changed {
+            continue;
+        }
+        // Reopen on whatever the default device is now.
+        current = None;
+        failed.store(false, Ordering::Relaxed);
+        match open(source, tx.clone(), failed.clone()) {
+            Ok(c) => {
+                log::info!("{source:?} capture switched to '{}'", c.device_name);
+                on_switch(c.device_name.clone());
+                current = Some(c);
+            }
+            Err(e) => log::warn!("{source:?} capture reopen failed: {e:#}"),
+        }
+    }
+}
+
+/// A running capture. Dropping it stops the stream. `cpal::Stream` is not
+/// `Send` on every platform, so it lives and dies on the supervisor thread.
+struct Capture {
+    _stream: cpal::Stream,
+    device_name: String,
+    device_id: Option<cpal::DeviceId>,
+}
+
+fn default_device(source: Source) -> Option<cpal::Device> {
     let host = cpal::default_host();
-    let device = match source {
+    match source {
         Source::Mic => host.default_input_device(),
         Source::System => host.default_output_device(),
     }
-    .ok_or_else(|| anyhow!("no default {source:?} device found"))?;
+}
+
+fn open(source: Source, tx: Sender<Chunk>, failed: Arc<AtomicBool>) -> Result<Capture> {
+    let device = default_device(source).ok_or_else(|| match source {
+        Source::Mic => anyhow!("no microphone found"),
+        Source::System => anyhow!("no audio output device found"),
+    })?;
 
     let device_name = device
         .description()
@@ -49,17 +135,17 @@ pub fn open(source: Source, tx: Sender<Vec<f32>>) -> Result<Capture> {
     }
     .with_context(|| format!("cannot query audio config of '{device_name}'"))?;
 
-    let sample_rate = supported.sample_rate();
+    let rate = supported.sample_rate();
     let channels = supported.channels() as usize;
     let format = supported.sample_format();
     let config: cpal::StreamConfig = supported.into();
 
     let stream = match format {
-        SampleFormat::F32 => build::<f32>(&device, config, channels, tx),
-        SampleFormat::I16 => build::<i16>(&device, config, channels, tx),
-        SampleFormat::I32 => build::<i32>(&device, config, channels, tx),
-        SampleFormat::U16 => build::<u16>(&device, config, channels, tx),
-        SampleFormat::U8 => build::<u8>(&device, config, channels, tx),
+        SampleFormat::F32 => build::<f32>(&device, config, channels, rate, tx, failed),
+        SampleFormat::I16 => build::<i16>(&device, config, channels, rate, tx, failed),
+        SampleFormat::I32 => build::<i32>(&device, config, channels, rate, tx, failed),
+        SampleFormat::U16 => build::<u16>(&device, config, channels, rate, tx, failed),
+        SampleFormat::U8 => build::<u8>(&device, config, channels, rate, tx, failed),
         other => Err(anyhow!("unsupported sample format {other:?}")),
     }
     .with_context(|| format!("cannot open audio stream on '{device_name}'"))?;
@@ -68,8 +154,8 @@ pub fn open(source: Source, tx: Sender<Vec<f32>>) -> Result<Capture> {
 
     Ok(Capture {
         _stream: stream,
-        sample_rate,
         device_name,
+        device_id: device.id().ok(),
     })
 }
 
@@ -77,7 +163,9 @@ fn build<T>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
     channels: usize,
-    tx: Sender<Vec<f32>>,
+    rate: u32,
+    tx: Sender<Chunk>,
+    failed: Arc<AtomicBool>,
 ) -> Result<cpal::Stream>
 where
     T: SizedSample,
@@ -87,19 +175,23 @@ where
     let stream = device.build_input_stream::<T, _, _>(
         config,
         move |data: &[T], _| {
-            let mono: Vec<f32> = data
+            let samples: Vec<f32> = data
                 .chunks(channels)
                 .map(|frame| {
                     frame.iter().map(|s| f32::from_sample(*s)).sum::<f32>() / frame.len() as f32
                 })
                 .collect();
             // Never block the audio thread; drop audio if the recognizer is far behind.
-            let _ = tx.try_send(mono);
+            let _ = tx.try_send(Chunk { rate, samples });
         },
-        |err: cpal::Error| match err.kind() {
-            // Loopback reports glitches whenever playback starts/stops; harmless.
-            cpal::ErrorKind::Xrun => {}
-            _ => eprintln!("audio stream error: {err}"),
+        move |err: cpal::Error| match err.kind() {
+            // Glitches (loopback reports them whenever playback starts/stops) and
+            // rerouting the stream already handled are harmless.
+            cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied | cpal::ErrorKind::DeviceChanged => {}
+            _ => {
+                log::warn!("audio stream error: {err}");
+                failed.store(true, Ordering::Relaxed);
+            }
         },
         None,
     )?;

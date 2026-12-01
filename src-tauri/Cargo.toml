@@ -1,6 +1,6 @@
 [package]
 name = "live-captions"
-version = "0.1.0"
+version = "1.0.0"
 description = "Live English captions overlay"
 authors = ["you"]
 edition = "2024"
@@ -15,11 +15,10 @@ name = "live_captions_lib"
 crate-type = ["rlib"]
 
 [features]
-default = ["cpu"]
-# Statically linked CPU build (Windows, macOS).
-cpu = ["sherpa-onnx/static"]
-# NVIDIA GPU build: links shared sherpa-onnx + onnxruntime CUDA libraries from
-# SHERPA_ONNX_LIB_DIR. Build with: --no-default-features --features cuda
+# CPU build by default: sherpa-onnx is linked statically (Windows, macOS).
+default = []
+# NVIDIA GPU build (Windows, experimental): links shared sherpa-onnx + onnxruntime
+# CUDA libraries from SHERPA_ONNX_LIB_DIR. See docs/PROGRESS.md.
 cuda = ["sherpa-onnx/shared"]
 
 [build-dependencies]
@@ -37,6 +36,10 @@ crossbeam-channel = "0.5.17"
 tauri-plugin-global-shortcut = "2.4.1"
 tauri-plugin-opener = "2.7.3"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+tauri-plugin-single-instance = "2.5.5"
+tauri-plugin-window-state = "2.5.1"
+tauri-plugin-log = "2.10.2"
+log = "0.4.35"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
