@@ -1,0 +1,38 @@
+# Live Captions — notes for Claude
+
+Context carried over from the Windows session where this project was built (Nov–Dec 2026).
+
+## Working with the user
+- Reply in **Ukrainian**; code, identifiers and code comments stay in English.
+- Don't saturate the CPU: run heavy jobs (eval runs, release builds) one at a time, with capped threads
+  (`CARGO_BUILD_JOBS=4`) and low priority (`nice`), and say how long they will take.
+- The user delegates decisions ("просто роби все що треба") but wants things to just work: verify end to end.
+
+## Where things stand
+- Read `docs/PROGRESS.md` first (status, eval numbers, next steps), then `docs/MAC.md`.
+- Version 1.0.0 for Windows is done: installer built, installed and verified end to end on the PC
+  (RTX 5070 Ti, i5-12400F, Windows 11).
+- **macOS has never been compiled.** Next step: on the MacBook Air M4 run `bash scripts/build-mac.sh --install`,
+  fix whatever breaks, then check: overlay transparency, tray (menu bar), `⌘⇧L` / `⌘⇧K`, mic permission,
+  System Audio Recording permission (cpal process tap, macOS 14.2+), transcripts in `~/Documents/Live Captions`.
+  A cross-check from Windows was impossible (objc2-exception-helper needs the Apple SDK).
+
+## Architecture in one breath
+Tauri 2 app. `src-tauri/src/audio.rs` captures mic or system audio with cpal (WASAPI loopback / macOS
+process tap) on a supervisor thread that follows the default device. `asr.rs` runs sherpa-onnx
+(Nemotron Speech Streaming EN 0.6B int8, 560 ms chunks, CPU) and cuts caption lines from word timings —
+the model's own endpoint reset swallowed words, so it is only used after 2.4 s of silence.
+`speakers.rs` labels voices with TitaNet Small embeddings (online clustering, line splitting at voice
+changes, new speaker after 3 confirming lines). `lib.rs` wires commands, tray, hotkeys, plugins
+(single-instance, window-state, log, opener, global-shortcut). Frontend: `src/main.ts`, `src/styles.css`.
+
+## Useful commands
+- Models: `bash scripts/download-models.sh` (→ `models/`, not in git).
+- Dev: `npm install && npm run tauri dev`.
+- Eval (needs `testdata/`, which lives only on the PC): see `scripts/eval/README.md`.
+- `LIVE_CAPTIONS_AUTOSTART=1` starts captions on launch (handy for testing without clicking);
+  `LIVE_CAPTIONS_MODEL_DIR` points at a models folder.
+- Don't synthesize keystrokes to test hotkeys while the user is at the computer.
+
+## Parked
+GPU path (Parakeet Unified fp16 via CUDA, Windows only) — see `docs/PROGRESS.md`, "Перевірка GPU".
