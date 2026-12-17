@@ -5,7 +5,7 @@ pub mod speakers;
 mod transcript;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
@@ -36,6 +36,14 @@ struct CaptionEvent {
     text: String,
     is_final: bool,
     speaker: Option<String>,
+}
+
+/// Payload of the `level` event: input loudness for the overlay's meter.
+#[derive(Clone, Serialize)]
+struct LevelEvent {
+    source: Source,
+    /// Peak amplitude over the last ~100 ms, 0..1.
+    level: f32,
 }
 
 /// Payload of the `status` event.
@@ -188,11 +196,23 @@ fn start_pipeline(
     let (tx, rx) = crossbeam_channel::bounded::<asr::AudioChunk>(1000);
     let source = opts.source;
     let notice_app = app.clone();
-    let device = audio::spawn_capture(source, tx, stop.clone(), move |name| {
+    let level = Arc::new(AtomicU32::new(0));
+    let device = audio::spawn_capture(source, tx, stop.clone(), level.clone(), move |name| {
         let _ = notice_app.emit("notice", format!("Audio switched to {name}"));
     })
     .map_err(|e| format!("{e:#}"))?;
     log::info!("{source:?} capture started on '{device}'");
+
+    // Level meter: ~10 updates per second while capturing.
+    let level_app = app.clone();
+    let level_stop = stop.clone();
+    std::thread::spawn(move || {
+        while !level_stop.load(Ordering::Relaxed) {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let peak = f32::from_bits(level.swap(0, Ordering::Relaxed)).min(1.0);
+            let _ = level_app.emit("level", LevelEvent { source, level: peak });
+        }
+    });
 
     let app = app.clone();
     let thread_stop = stop.clone();

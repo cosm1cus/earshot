@@ -1,62 +1,52 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { api, isDemo, type CaptionEvent, type LevelEvent, type Source, type Status } from "./api";
+import { hydrateIcons, icon } from "./icons";
 
-type Source = "mic" | "system";
+/* --------------------------------------------------------------- state -- */
 
-interface CaptionEvent {
-  source: Source;
-  text: string;
-  is_final: boolean;
-  speaker: string | null;
-}
-
-type Status =
-  | { state: "loading"; model: string }
-  | { state: "ready"; model: string; speakers: boolean }
-  | { state: "error"; message: string };
-
-interface StartInfo {
-  devices: string[];
-  transcript: string | null;
-  speakers: boolean;
-}
-
-const MAX_FINAL_LINES = 3;
-const SETTINGS_KEY = "live-captions-settings";
-const SPEAKER_COLORS = ["#4ade80", "#fbbf24", "#f472b6", "#a78bfa", "#38bdf8", "#fb923c", "#2dd4bf", "#e879f9"];
-
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const captionsEl = $<HTMLElement>("captions");
-const statusEl = $<HTMLElement>("status");
-const toggleBtn = $<HTMLButtonElement>("toggle");
-const sourceSel = $<HTMLSelectElement>("source");
-const speakersBtn = $<HTMLButtonElement>("speakers");
-const saveBtn = $<HTMLButtonElement>("save");
-const lockBadge = $<HTMLElement>("lock-badge");
-
-let running = false;
-let autostartDone = false;
-let busy = false;
-let modelReady = false;
-let speakersAvailable = false;
-let badgeTimer: number | undefined;
-const finals: { speaker: string | null; text: string }[] = [];
-const partials = new Map<Source, string>();
+type SourceChoice = Source | "both";
 
 interface Settings {
   fontSize: number;
-  source: string;
+  source: SourceChoice;
   speakers: boolean;
   save: boolean;
+  opacity: number; // background opacity, 0..100
+  lines: number; // finished lines kept on screen
 }
 
+const SETTINGS_KEY = "live-captions-settings";
+const DEFAULTS: Settings = { fontSize: 28, source: "system", speakers: true, save: true, opacity: 82, lines: 3 };
+const SPEAKER_COLORS = ["#34d399", "#fbbf24", "#f472b6", "#a78bfa", "#38bdf8", "#fb923c", "#2dd4bf", "#e879f9"];
+const IS_MAC = navigator.userAgent.includes("Mac");
+
+const settings: Settings = loadSettings();
+let status: Status | null = null;
+let running = false;
+let busy = false;
+let speakersAvailable = false;
+let autostartDone = false;
+let level = 0;
+const finals: { speaker: string | null; text: string; at: number }[] = [];
+const partials = new Map<Source, string>();
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const panel = $<HTMLDivElement>("panel");
+const captionsEl = $<HTMLElement>("captions");
+const toggleBtn = $<HTMLButtonElement>("toggle");
+const speakersBtn = $<HTMLButtonElement>("speakers");
+const saveBtn = $<HTMLButtonElement>("save");
+const settingsBtn = $<HTMLButtonElement>("settings-btn");
+const settingsEl = $<HTMLElement>("settings");
+const liveEl = $<HTMLElement>("live");
+const toastEl = $<HTMLElement>("toast");
+const lockBadge = $<HTMLElement>("lock-badge");
+const sourceButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".segmented button"));
+
 function loadSettings(): Settings {
-  const defaults: Settings = { fontSize: 28, source: "system", speakers: true, save: true };
   try {
-    return { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") };
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") };
   } catch {
-    return defaults;
+    return { ...DEFAULTS };
   }
 }
 
@@ -68,216 +58,267 @@ function saveSettings() {
   }
 }
 
-const settings = loadSettings();
+/* ------------------------------------------------------------- helpers -- */
 
-function applySettings() {
-  document.documentElement.style.setProperty("--caption-size", `${settings.fontSize}px`);
-  sourceSel.value = settings.source;
-  speakersBtn.setAttribute("aria-pressed", String(settings.speakers && speakersAvailable));
-  saveBtn.setAttribute("aria-pressed", String(settings.save));
-}
+const hotkey = (key: string) =>
+  IS_MAC ? `<kbd>⌘</kbd><kbd>⇧</kbd><kbd>${key}</kbd>` : `<kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>${key}</kbd>`;
+const hotkeyText = (key: string) => (IS_MAC ? `⌘⇧${key}` : `Ctrl+Shift+${key}`);
 
-function setStatus(text: string, isError = false) {
-  statusEl.textContent = text;
-  statusEl.classList.toggle("error", isError);
-  statusEl.title = text;
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
 function speakerColor(name: string): string {
   if (name === "You") return "#60a5fa";
-  if (name === "Them") return "#4ade80";
+  if (name === "Them") return SPEAKER_COLORS[0];
   const n = parseInt(name.replace(/\D+/g, ""), 10);
   return SPEAKER_COLORS[((Number.isNaN(n) ? 1 : n) - 1) % SPEAKER_COLORS.length];
 }
 
-function lineEl(speaker: string | null, text: string, partial: boolean): HTMLElement {
-  const p = document.createElement("p");
-  p.className = partial ? "line partial" : "line";
-  if (speaker) {
-    const who = document.createElement("span");
-    who.className = "who";
-    who.textContent = speaker;
-    who.style.color = speakerColor(speaker);
-    p.appendChild(who);
+let toastTimer: number | undefined;
+function toast(message: string, kind: "info" | "ok" | "error" = "info", ms = 3500) {
+  const glyph = kind === "error" ? "alert" : kind === "ok" ? "check" : "";
+  toastEl.className = kind;
+  toastEl.innerHTML = `${glyph ? icon(glyph, 15) : ""}<span>${escapeHtml(message)}</span>`;
+  toastEl.title = message;
+  toastEl.hidden = false;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => (toastEl.hidden = true), ms);
+}
+
+/* ------------------------------------------------------------ settings -- */
+
+function setFill(input: HTMLInputElement) {
+  const pct = ((Number(input.value) - Number(input.min)) / (Number(input.max) - Number(input.min))) * 100;
+  input.style.setProperty("--fill", `${pct}%`);
+}
+
+function applySettings() {
+  const root = document.documentElement.style;
+  root.setProperty("--caption-size", `${settings.fontSize}px`);
+  root.setProperty("--panel-alpha", String(settings.opacity / 100));
+  for (const b of sourceButtons) b.setAttribute("aria-checked", String(b.dataset.source === settings.source));
+  speakersBtn.setAttribute("aria-pressed", String(settings.speakers && speakersAvailable));
+  saveBtn.setAttribute("aria-pressed", String(settings.save));
+
+  const bind: [string, number, string][] = [
+    ["font-size", settings.fontSize, `${settings.fontSize}`],
+    ["opacity", settings.opacity, `${settings.opacity}%`],
+    ["lines", settings.lines, `${settings.lines}`],
+  ];
+  for (const [id, value, label] of bind) {
+    const input = $<HTMLInputElement>(id);
+    input.value = String(value);
+    setFill(input);
+    $<HTMLOutputElement>(`${id}-out`).textContent = label;
   }
-  p.appendChild(document.createTextNode(text));
-  return p;
+}
+
+function update(change: Partial<Settings>) {
+  Object.assign(settings, change);
+  applySettings();
+  saveSettings();
+  render();
+}
+
+function openSettings(open: boolean) {
+  settingsEl.hidden = !open;
+  settingsBtn.setAttribute("aria-expanded", String(open));
+  panel.classList.toggle("show-controls", open || !running);
+}
+
+/* ------------------------------------------------------------- render -- */
+
+function lineHtml(speaker: string | null, text: string, kind: "final" | "fresh" | "partial"): string {
+  const chip = speaker
+    ? `<span class="who" style="--chip:${speakerColor(speaker)}">${escapeHtml(speaker)}</span>`
+    : "";
+  return `<p class="line ${kind}">${chip}${escapeHtml(text)}</p>`;
+}
+
+function stateHtml(): string {
+  if (!status || status.state === "loading") {
+    return `<div class="state"><strong>Loading speech model…</strong><span>Takes a few seconds on first start.</span><div class="progress"></div></div>`;
+  }
+  if (status.state === "error") {
+    return `<div class="state error"><strong>Can't start captions</strong><span>${escapeHtml(status.message)}</span></div>`;
+  }
+  if (running) {
+    return `<div class="state"><span class="listening"><span class="bars"><i></i><i></i><i></i><i></i></span><strong>Listening…</strong></span><span>Captions appear as soon as someone speaks.</span></div>`;
+  }
+  return `<div class="state"><strong>Ready for live captions</strong><span>Pick a source and press Start, or ${hotkey("K")} from anywhere.</span></div>`;
 }
 
 /** Drops whole old lines that do not fit, instead of showing them cut in half. */
 function fitLines() {
   const style = getComputedStyle(captionsEl);
-  const room = captionsEl.clientHeight - parseFloat(style.paddingTop || "0") - parseFloat(style.paddingBottom || "0");
-  const used = () => Array.from(captionsEl.children).reduce((h, el) => h + (el as HTMLElement).offsetHeight, 0);
-  while (captionsEl.childElementCount > 1 && used() > room) {
-    captionsEl.firstElementChild?.remove();
-  }
+  const room = captionsEl.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+  const gap = parseFloat(style.rowGap) || 0;
+  const used = () =>
+    Array.from(captionsEl.children).reduce((h, el) => h + (el as HTMLElement).offsetHeight + gap, -gap);
+  while (captionsEl.childElementCount > 1 && used() > room) captionsEl.firstElementChild?.remove();
 }
 
 function render() {
-  captionsEl.replaceChildren();
-  for (const f of finals) captionsEl.appendChild(lineEl(f.speaker, f.text, false));
-  for (const text of partials.values()) {
-    if (text) captionsEl.appendChild(lineEl(null, text, true));
-  }
+  // Only a line finished a moment ago animates in; re-renders must not replay it.
+  const now = performance.now();
+  const lines = finals
+    .slice(-settings.lines)
+    .map((f) => lineHtml(f.speaker, f.text, now - f.at < 120 ? "fresh" : "final"));
+  for (const text of partials.values()) if (text) lines.push(lineHtml(null, text, "partial"));
+  captionsEl.innerHTML = lines.length ? lines.join("") : stateHtml();
   fitLines();
-  if (!captionsEl.childElementCount) {
-    const hint = document.createElement("p");
-    hint.className = "line hint";
-    hint.textContent = running
-      ? "Listening…"
-      : "Hover here, pick an audio source and press Start.";
-    captionsEl.appendChild(hint);
-  }
 }
+
+function renderToggle() {
+  toggleBtn.disabled = busy || status?.state !== "ready";
+  toggleBtn.classList.toggle("running", running);
+  toggleBtn.innerHTML = `${icon(running ? "stop" : "play", 14)}<span class="label">${running ? "Stop" : "Start"}</span>`;
+  toggleBtn.title = `${running ? "Stop" : "Start"} captions (${hotkeyText("K")})`;
+  for (const b of sourceButtons) b.disabled = running;
+  speakersBtn.disabled = running || !speakersAvailable;
+  saveBtn.disabled = running;
+  liveEl.hidden = !running;
+  panel.classList.toggle("show-controls", !running || !settingsEl.hidden);
+}
+
+function renderMeter() {
+  const bars = liveEl.querySelectorAll<HTMLElement>(".meter i");
+  // Perceptual scale: speech peaks sit around 0.05..0.6.
+  const lit = Math.round(Math.min(1, Math.sqrt(level) * 1.25) * bars.length);
+  bars.forEach((bar, i) => {
+    bar.classList.toggle("on", i < lit);
+    bar.classList.toggle("hot", i < lit && i === bars.length - 1);
+  });
+}
+
+/* ------------------------------------------------------------- events -- */
 
 function onCaption(c: CaptionEvent) {
   if (c.is_final) {
     partials.delete(c.source);
-    finals.push({ speaker: c.speaker, text: c.text });
-    while (finals.length > MAX_FINAL_LINES) finals.shift();
+    finals.push({ speaker: c.speaker, text: c.text, at: performance.now() });
+    while (finals.length > 50) finals.shift();
   } else {
     partials.set(c.source, c.text);
   }
   render();
 }
 
-function updateToggleEnabled() {
-  toggleBtn.disabled = busy || !modelReady;
-}
-
 function onStatus(s: Status | null) {
   if (!s) return;
-  modelReady = s.state === "ready";
-  if (s.state === "loading") {
-    setStatus(`Loading model ${s.model}…`);
-  } else if (s.state === "ready") {
+  status = s;
+  if (s.state === "ready") {
     speakersAvailable = s.speakers;
-    speakersBtn.disabled = !s.speakers;
-    if (!s.speakers) speakersBtn.title = "Speaker model not found (models/speaker/*.onnx)";
+    speakersBtn.title = s.speakers ? "Label speakers by voice" : "Speaker model not found";
     applySettings();
-    if (!running) setStatus(`Model: ${s.model}`);
     if (!running && !autostartDone) {
       autostartDone = true;
-      invoke<boolean>("autostart_requested").then((yes) => {
+      api.autostartRequested().then((yes) => {
         if (yes) void toggle();
       });
     }
-  } else {
-    setStatus(s.message, true);
   }
-  updateToggleEnabled();
-}
-
-function setRunning(value: boolean) {
-  running = value;
-  toggleBtn.textContent = value ? "Stop" : "Start";
-  toggleBtn.classList.toggle("running", value);
-  for (const el of [sourceSel, speakersBtn, saveBtn]) el.disabled = value;
-  if (!value) speakersBtn.disabled = !speakersAvailable;
+  renderToggle();
   render();
 }
 
+function onLevel(e: LevelEvent) {
+  level = Math.max(e.level, level * 0.6);
+  renderMeter();
+}
+
 async function toggle() {
-  if (busy || !modelReady) return;
+  if (busy || status?.state !== "ready") return;
   busy = true;
-  updateToggleEnabled();
+  renderToggle();
   try {
     if (running) {
-      await invoke("stop");
+      await api.stop();
+      running = false;
       partials.clear();
-      setRunning(false);
-      setStatus("Stopped");
+      level = 0;
+      renderMeter();
+      toast("Captions stopped");
     } else {
-      const choice = sourceSel.value;
-      const sources: Source[] = choice === "both" ? ["system", "mic"] : [choice as Source];
-      const info = await invoke<StartInfo>("start", {
-        sources,
-        speakers: settings.speakers && speakersAvailable,
-        save: settings.save,
-      });
-      setRunning(true);
-      const parts = [`Listening: ${info.devices.join(" + ")}`];
-      if (info.transcript) parts.push(`saving to ${info.transcript}`);
-      setStatus(parts.join(" · "));
+      const sources: Source[] = settings.source === "both" ? ["system", "mic"] : [settings.source];
+      const info = await api.start(sources, settings.speakers && speakersAvailable, settings.save);
+      running = true;
+      openSettings(false);
+      toast(`Listening to ${info.devices.join(" + ")}${info.transcript ? " · saving transcript" : ""}`, "ok");
     }
   } catch (e) {
-    setStatus(String(e), true);
+    toast(String(e), "error", 6000);
   } finally {
     busy = false;
-    updateToggleEnabled();
+    renderToggle();
+    render();
   }
 }
 
+let badgeTimer: number | undefined;
 function onClickThrough(locked: boolean) {
   document.body.classList.toggle("locked", locked);
-  lockBadge.classList.add("visible");
+  openSettings(false);
   window.clearTimeout(badgeTimer);
-  if (locked) {
-    badgeTimer = window.setTimeout(() => lockBadge.classList.remove("visible"), 3000);
-  } else {
-    lockBadge.classList.remove("visible");
-  }
+  lockBadge.classList.remove("fade");
+  lockBadge.hidden = !locked;
+  if (locked) badgeTimer = window.setTimeout(() => lockBadge.classList.add("fade"), 3500);
 }
 
-/** Hotkeys are Cmd-based on macOS; the HTML is written with Windows labels. */
-function localizeHotkeys() {
-  if (!navigator.userAgent.includes("Mac")) return;
-  const mac = (s: string) => s.split("Ctrl+Shift+").join("⌘⇧");
-  document.querySelectorAll<HTMLElement>("[title]").forEach((el) => (el.title = mac(el.title)));
-  lockBadge.textContent = mac(lockBadge.textContent ?? "");
-}
+/* --------------------------------------------------------------- init -- */
 
 window.addEventListener("DOMContentLoaded", async () => {
-  localizeHotkeys();
+  // Browser preview (npm run dev): fake desktop behind the overlay, scripted captions.
+  document.body.classList.toggle("demo", isDemo);
+  hydrateIcons();
+  lockBadge.querySelector("span")!.innerHTML = `Click-through on · ${hotkey("L")} to unlock`;
+  $<HTMLButtonElement>("lock").title = `Click-through mode (${hotkeyText("L")} to unlock)`;
   applySettings();
+  renderToggle();
   render();
   window.addEventListener("resize", render);
 
   toggleBtn.addEventListener("click", toggle);
-  sourceSel.addEventListener("change", () => {
-    settings.source = sourceSel.value;
-    saveSettings();
-  });
-  speakersBtn.addEventListener("click", () => {
-    settings.speakers = !settings.speakers;
-    applySettings();
-    saveSettings();
-  });
-  saveBtn.addEventListener("click", () => {
-    settings.save = !settings.save;
-    applySettings();
-    saveSettings();
-  });
-  $("folder").addEventListener("click", () =>
-    invoke("open_transcripts").catch((e) => setStatus(String(e), true)),
-  );
-  $("smaller").addEventListener("click", () => {
-    settings.fontSize = Math.max(14, settings.fontSize - 2);
-    applySettings();
-    saveSettings();
-    render();
-  });
-  $("bigger").addEventListener("click", () => {
-    settings.fontSize = Math.min(72, settings.fontSize + 2);
-    applySettings();
-    saveSettings();
-    render();
-  });
+  for (const b of sourceButtons) b.addEventListener("click", () => update({ source: b.dataset.source as SourceChoice }));
+  speakersBtn.addEventListener("click", () => update({ speakers: !settings.speakers }));
+  saveBtn.addEventListener("click", () => update({ save: !settings.save }));
+  $("folder").addEventListener("click", () => api.openTranscripts().catch((e) => toast(String(e), "error")));
   $("clear").addEventListener("click", () => {
     finals.length = 0;
     partials.clear();
     render();
   });
-  $("lock").addEventListener("click", () => invoke("set_click_through", { enabled: true }));
-  $("close").addEventListener("click", () => getCurrentWindow().close());
+  $("lock").addEventListener("click", () => api.setClickThrough(true));
+  $("hide").addEventListener("click", () => api.hideWindow());
+  $("close").addEventListener("click", () => api.closeWindow());
 
-  await listen<CaptionEvent>("caption", (e) => onCaption(e.payload));
-  await listen<Status>("status", (e) => onStatus(e.payload));
-  await listen<boolean>("click-through", (e) => onClickThrough(e.payload));
-  await listen("toggle-capture", () => toggle());
-  await listen<string>("notice", (e) => setStatus(e.payload));
-  for (const notice of await invoke<string[]>("take_notices")) setStatus(notice, true);
+  settingsBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openSettings(!!settingsEl.hidden);
+  });
+  settingsEl.addEventListener("click", (e) => e.stopPropagation());
+  document.addEventListener("click", () => openSettings(false));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") openSettings(false);
+  });
+  $<HTMLInputElement>("font-size").addEventListener("input", (e) =>
+    update({ fontSize: Number((e.target as HTMLInputElement).value) }),
+  );
+  $<HTMLInputElement>("opacity").addEventListener("input", (e) =>
+    update({ opacity: Number((e.target as HTMLInputElement).value) }),
+  );
+  $<HTMLInputElement>("lines").addEventListener("input", (e) =>
+    update({ lines: Number((e.target as HTMLInputElement).value) }),
+  );
+
+  await api.on<CaptionEvent>("caption", onCaption);
+  await api.on<Status>("status", onStatus);
+  await api.on<LevelEvent>("level", onLevel);
+  await api.on<boolean>("click-through", onClickThrough);
+  await api.on<null>("toggle-capture", () => void toggle());
+  await api.on<string>("notice", (msg) => toast(msg));
+  for (const notice of await api.takeNotices()) toast(notice, "error", 6000);
   // The model may have finished loading before we subscribed.
-  onStatus(await invoke<Status | null>("get_status"));
+  onStatus(await api.getStatus());
 });

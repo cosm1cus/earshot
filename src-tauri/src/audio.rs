@@ -8,7 +8,7 @@
 //! plugging in headphones or switching the output mid-call reopens the stream
 //! on the new device instead of silently capturing nothing.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -35,16 +35,18 @@ const DEVICE_POLL: Duration = Duration::from_secs(2);
 /// Starts capturing `source` on a background thread until `stop` is set.
 /// Returns the initial device name, or an error if no device could be opened.
 /// `on_switch` is called with the new device name after a reconnect.
+/// `level` receives the peak amplitude seen since it was last reset (as f32 bits).
 pub fn spawn_capture(
     source: Source,
     tx: Sender<Chunk>,
     stop: Arc<AtomicBool>,
+    level: Arc<AtomicU32>,
     on_switch: impl Fn(String) + Send + 'static,
 ) -> Result<String> {
     let (ready_tx, ready_rx) = crossbeam_channel::bounded::<Result<String, String>>(1);
     std::thread::Builder::new()
         .name(format!("capture-{source:?}"))
-        .spawn(move || supervise(source, tx, stop, ready_tx, on_switch))?;
+        .spawn(move || supervise(source, tx, stop, level, ready_tx, on_switch))?;
     match ready_rx.recv() {
         Ok(Ok(name)) => Ok(name),
         Ok(Err(e)) => Err(anyhow!(e)),
@@ -56,11 +58,12 @@ fn supervise(
     source: Source,
     tx: Sender<Chunk>,
     stop: Arc<AtomicBool>,
+    level: Arc<AtomicU32>,
     ready_tx: Sender<Result<String, String>>,
     on_switch: impl Fn(String),
 ) {
     let failed = Arc::new(AtomicBool::new(false));
-    let mut current = match open(source, tx.clone(), failed.clone()) {
+    let mut current = match open(source, tx.clone(), failed.clone(), level.clone()) {
         Ok(c) => {
             let _ = ready_tx.send(Ok(c.device_name.clone()));
             Some(c)
@@ -91,7 +94,7 @@ fn supervise(
         // Reopen on whatever the default device is now.
         current = None;
         failed.store(false, Ordering::Relaxed);
-        match open(source, tx.clone(), failed.clone()) {
+        match open(source, tx.clone(), failed.clone(), level.clone()) {
             Ok(c) => {
                 log::info!("{source:?} capture switched to '{}'", c.device_name);
                 on_switch(c.device_name.clone());
@@ -118,7 +121,12 @@ fn default_device(source: Source) -> Option<cpal::Device> {
     }
 }
 
-fn open(source: Source, tx: Sender<Chunk>, failed: Arc<AtomicBool>) -> Result<Capture> {
+fn open(
+    source: Source,
+    tx: Sender<Chunk>,
+    failed: Arc<AtomicBool>,
+    level: Arc<AtomicU32>,
+) -> Result<Capture> {
     let device = default_device(source).ok_or_else(|| match source {
         Source::Mic => anyhow!("no microphone found"),
         Source::System => anyhow!("no audio output device found"),
@@ -141,11 +149,11 @@ fn open(source: Source, tx: Sender<Chunk>, failed: Arc<AtomicBool>) -> Result<Ca
     let config: cpal::StreamConfig = supported.into();
 
     let stream = match format {
-        SampleFormat::F32 => build::<f32>(&device, config, channels, rate, tx, failed),
-        SampleFormat::I16 => build::<i16>(&device, config, channels, rate, tx, failed),
-        SampleFormat::I32 => build::<i32>(&device, config, channels, rate, tx, failed),
-        SampleFormat::U16 => build::<u16>(&device, config, channels, rate, tx, failed),
-        SampleFormat::U8 => build::<u8>(&device, config, channels, rate, tx, failed),
+        SampleFormat::F32 => build::<f32>(&device, config, channels, rate, tx, failed, level),
+        SampleFormat::I16 => build::<i16>(&device, config, channels, rate, tx, failed, level),
+        SampleFormat::I32 => build::<i32>(&device, config, channels, rate, tx, failed, level),
+        SampleFormat::U16 => build::<u16>(&device, config, channels, rate, tx, failed, level),
+        SampleFormat::U8 => build::<u8>(&device, config, channels, rate, tx, failed, level),
         other => Err(anyhow!("unsupported sample format {other:?}")),
     }
     .with_context(|| format!("cannot open audio stream on '{device_name}'"))?;
@@ -166,6 +174,7 @@ fn build<T>(
     rate: u32,
     tx: Sender<Chunk>,
     failed: Arc<AtomicBool>,
+    level: Arc<AtomicU32>,
 ) -> Result<cpal::Stream>
 where
     T: SizedSample,
@@ -181,6 +190,9 @@ where
                     frame.iter().map(|s| f32::from_sample(*s)).sum::<f32>() / frame.len() as f32
                 })
                 .collect();
+            // Non-negative f32 bit patterns sort like the numbers, so fetch_max works.
+            let peak = samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+            level.fetch_max(peak.to_bits(), Ordering::Relaxed);
             // Never block the audio thread; drop audio if the recognizer is far behind.
             let _ = tx.try_send(Chunk { rate, samples });
         },

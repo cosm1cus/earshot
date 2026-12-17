@@ -9,27 +9,65 @@
   </head>
 
   <body>
-    <div id="panel">
-      <header id="toolbar" data-tauri-drag-region>
-        <span class="grip" data-tauri-drag-region>⠿</span>
-        <select id="source" title="Audio source">
-          <option value="system">System audio</option>
-          <option value="mic">Microphone</option>
-          <option value="both">System + Mic</option>
-        </select>
-        <button id="toggle" disabled title="Start / stop (Ctrl+Shift+K)">Start</button>
-        <button id="speakers" class="switch" title="Label different voices as Speaker 1, 2, …">Speakers</button>
-        <button id="save" class="switch" title="Save captions to a .txt file in Documents/Live Captions">Save .txt</button>
-        <button id="folder" title="Open transcripts folder">📁</button>
-        <button id="smaller" title="Smaller text">A−</button>
-        <button id="bigger" title="Bigger text">A+</button>
-        <button id="clear" title="Clear captions">Clear</button>
-        <span id="status" data-tauri-drag-region></span>
-        <button id="lock" title="Let clicks pass through the overlay (Ctrl+Shift+L to unlock)">🔒 Lock</button>
-        <button id="close" title="Quit">✕</button>
+    <div id="panel" data-tauri-drag-region>
+      <!-- Floating controls: shown while the pointer is over the overlay. -->
+      <header id="toolbar" role="toolbar" aria-label="Live Captions controls">
+        <span class="grip" data-tauri-drag-region title="Drag to move"><i data-icon="grip"></i></span>
+
+        <div class="segmented" role="radiogroup" aria-label="Audio source">
+          <button role="radio" data-source="system" title="Captions for what you hear: calls, videos"><i data-icon="speaker"></i><span>System</span></button>
+          <button role="radio" data-source="mic" title="Captions for your microphone"><i data-icon="mic"></i><span>Mic</span></button>
+          <button role="radio" data-source="both" title="System audio and microphone together"><i data-icon="both"></i><span>Both</span></button>
+        </div>
+
+        <button id="toggle" class="primary" disabled title="Start / stop (Ctrl+Shift+K)">
+          <i data-icon="play" data-size="14"></i><span class="label">Start</span>
+        </button>
+
+        <span class="divider"></span>
+
+        <button id="speakers" class="icon-btn switch" title="Label speakers by voice" aria-label="Speaker labels"><i data-icon="users"></i></button>
+        <button id="save" class="icon-btn switch" title="Save transcript to Documents/Live Captions" aria-label="Save transcript"><i data-icon="file"></i></button>
+        <button id="folder" class="icon-btn" title="Open transcripts folder" aria-label="Open transcripts folder"><i data-icon="folder"></i></button>
+        <button id="clear" class="icon-btn" title="Clear captions" aria-label="Clear captions"><i data-icon="eraser"></i></button>
+        <button id="settings-btn" class="icon-btn" title="Appearance" aria-label="Appearance" aria-expanded="false"><i data-icon="sliders"></i></button>
+
+        <span class="divider"></span>
+
+        <button id="lock" class="icon-btn" title="Click-through mode (Ctrl+Shift+L to unlock)" aria-label="Click-through mode"><i data-icon="lock"></i></button>
+        <button id="hide" class="icon-btn" title="Hide to tray" aria-label="Hide to tray"><i data-icon="minus"></i></button>
+        <button id="close" class="icon-btn danger" title="Quit" aria-label="Quit"><i data-icon="close"></i></button>
       </header>
-      <main id="captions" data-tauri-drag-region></main>
-      <div id="lock-badge">🔒 Click-through on · Ctrl+Shift+L to unlock</div>
+
+      <!-- Appearance popover -->
+      <section id="settings" hidden aria-label="Appearance">
+        <label class="row">
+          <span>Text size</span>
+          <input id="font-size" type="range" min="16" max="64" step="2" />
+          <output id="font-size-out"></output>
+        </label>
+        <label class="row">
+          <span>Background</span>
+          <input id="opacity" type="range" min="0" max="100" step="5" />
+          <output id="opacity-out"></output>
+        </label>
+        <label class="row">
+          <span>Lines</span>
+          <input id="lines" type="range" min="1" max="6" step="1" />
+          <output id="lines-out"></output>
+        </label>
+      </section>
+
+      <!-- Always-visible live indicator -->
+      <div id="live" hidden aria-live="polite">
+        <span class="dot"></span><span class="live-label">Live</span>
+        <span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      </div>
+
+      <main id="captions" data-tauri-drag-region aria-live="polite"></main>
+
+      <div id="toast" role="status" hidden></div>
+      <div id="lock-badge" hidden><i data-icon="lock" data-size="12"></i><span>Click-through · <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>L</kbd> to unlock</span></div>
     </div>
   </body>
 </html>
