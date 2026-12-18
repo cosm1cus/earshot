@@ -24,7 +24,38 @@
         "alwaysOnTop": true,
         "shadow": false,
         "resizable": true,
+        "visibleOnAllWorkspaces": true,
+        "contentProtected": true
+      },
+      {
+        "label": "assistant",
+        "title": "Live Captions — Suggestion",
+        "url": "assistant.html",
+        "width": 520,
+        "height": 250,
+        "minWidth": 320,
+        "minHeight": 140,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "shadow": false,
+        "resizable": true,
+        "visible": false,
+        "skipTaskbar": true,
+        "contentProtected": true,
         "visibleOnAllWorkspaces": true
+      },
+      {
+        "label": "settings",
+        "title": "Live Captions — Settings",
+        "url": "settings.html",
+        "width": 900,
+        "height": 660,
+        "minWidth": 720,
+        "minHeight": 520,
+        "visible": false,
+        "center": true,
+        "contentProtected": true
       }
     ],
     "security": {

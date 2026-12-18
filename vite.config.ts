@@ -10,6 +10,16 @@ export default defineConfig(() => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
+  // Three windows: caption overlay, AI answer card, settings & scenarios.
+  build: {
+    rollupOptions: {
+      input: {
+        main: "index.html",
+        assistant: "assistant.html",
+        settings: "settings.html",
+      },
+    },
+  },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,

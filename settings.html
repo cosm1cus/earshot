@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/settings.css" />
+    <title>Live Captions — Settings</title>
+    <script type="module" src="/src/settings.ts" defer></script>
+  </head>
+  <body>
+    <nav id="sidebar" aria-label="Settings sections">
+      <div class="app-name"><span class="logo"></span>Live Captions</div>
+      <button class="tab" data-tab="ai" aria-selected="true"><i data-icon="sparkles"></i><span>AI assistant</span></button>
+      <button class="tab" data-tab="scenarios"><i data-icon="file"></i><span>Scenarios</span></button>
+      <button class="tab" data-tab="general"><i data-icon="cog"></i><span>General</span></button>
+    </nav>
+
+    <main>
+      <!-- ------------------------------------------------------------ AI -->
+      <section class="page" id="tab-ai">
+        <h1>AI assistant</h1>
+        <p class="lead">Suggests what to say during a call, using the live transcript and your active scenario.</p>
+
+        <div class="card">
+          <div class="card-head">
+            <h2><i data-icon="key"></i>Anthropic API key</h2>
+            <span id="key-state" class="badge"></span>
+          </div>
+          <div class="key-row">
+            <div class="input-wrap">
+              <input id="key-input" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" aria-label="API key" />
+              <button id="key-reveal" class="icon-btn" type="button" aria-label="Show key"><i data-icon="eye"></i></button>
+            </div>
+            <button id="key-save" class="btn primary">Save key</button>
+            <button id="key-test" class="btn">Test</button>
+            <button id="key-remove" class="btn ghost danger">Remove</button>
+          </div>
+          <p class="help">
+            Create a key at <a href="#" id="key-link">platform.claude.com → API keys</a>. It is stored in
+            <span class="os-store">the system credential store</span> and only ever sent to Anthropic.
+          </p>
+          <p id="key-msg" class="msg" hidden></p>
+        </div>
+
+        <div class="card">
+          <h2>When to suggest</h2>
+          <div class="options" role="radiogroup" aria-label="When to suggest">
+            <label class="option">
+              <input type="radio" name="mode" value="manual" />
+              <span><b>On request</b><small>Only when you press <em>Ask AI</em> or <kbd class="hk-j"></kbd>. No tokens spent otherwise.</small></span>
+            </label>
+            <label class="option">
+              <input type="radio" name="mode" value="auto" />
+              <span><b>Automatically on questions</b><small>When someone asks you a question. At most once every 20 s, never on your own words, and silent when the question isn't for you.</small></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Model</h2>
+          <div class="options" role="radiogroup" aria-label="Model">
+            <label class="option">
+              <input type="radio" name="model" value="claude-opus-5-5" />
+              <span><b>Claude Opus 5.5</b><small>Best answers. About $0.01–0.02 per suggestion.</small></span>
+            </label>
+            <label class="option">
+              <input type="radio" name="model" value="claude-sonnet-5-5" />
+              <span><b>Claude Sonnet 5.5</b><small>Balanced quality and speed. About half the cost of Opus.</small></span>
+            </label>
+            <label class="option">
+              <input type="radio" name="model" value="claude-haiku-5-5" />
+              <span><b>Claude Haiku 5.5</b><small>Fastest and cheapest — well under $0.001 per suggestion.</small></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card grid2">
+          <div>
+            <h2>Answer length</h2>
+            <div class="segmented" role="radiogroup" aria-label="Answer length">
+              <button data-length="brief" role="radio">Brief</button>
+              <button data-length="detailed" role="radio">Detailed</button>
+            </div>
+          </div>
+          <div>
+            <h2>Answer language</h2>
+            <select id="language" aria-label="Answer language">
+              <option value="auto">Same as the conversation</option>
+              <option value="en">English</option>
+              <option value="uk">Українська</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>This session</h2>
+          <div class="stats">
+            <div><b id="u-req">0</b><span>suggestions</span></div>
+            <div><b id="u-in">0</b><span>input tokens</span></div>
+            <div><b id="u-cache">0</b><span>from cache</span></div>
+            <div><b id="u-out">0</b><span>output tokens</span></div>
+            <div><b id="u-cost">$0.00</b><span>estimated cost</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ----------------------------------------------------- Scenarios -->
+      <section class="page" id="tab-scenarios" hidden>
+        <h1>Scenarios</h1>
+        <p class="lead">Notes the AI relies on: who you are, what the call is about, facts to use, tone, things to avoid. Pick one before a call.</p>
+        <div class="scenarios">
+          <aside>
+            <div class="list-actions">
+              <button id="sc-new" class="btn primary small"><i data-icon="plus" data-size="14"></i>New</button>
+              <button id="sc-folder" class="btn small" title="Open the scenarios folder"><i data-icon="folder" data-size="14"></i>Folder</button>
+            </div>
+            <ul id="sc-list" role="listbox" aria-label="Scenarios"></ul>
+          </aside>
+          <div class="editor">
+            <div class="editor-head">
+              <input id="sc-name" type="text" placeholder="Scenario name" aria-label="Scenario name" />
+              <button id="sc-use" class="btn">Use for answers</button>
+            </div>
+            <textarea id="sc-body" spellcheck="true" aria-label="Scenario text"></textarea>
+            <div class="editor-foot">
+              <span id="sc-info"></span>
+              <span class="spacer"></span>
+              <button id="sc-delete" class="btn ghost danger"><i data-icon="trash" data-size="14"></i>Delete</button>
+              <button id="sc-save" class="btn primary">Save</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------------------- General -->
+      <section class="page" id="tab-general" hidden>
+        <h1>General</h1>
+        <div class="card">
+          <label class="toggle-row">
+            <span>
+              <b><i data-icon="eyeOff"></i>Hide from screen sharing</b>
+              <small>Captions, suggestions and this window stay invisible in Zoom, Teams, Meet, screenshots and recordings — you still see them. Check once with your meeting app before an important call.</small>
+            </span>
+            <input id="hide-capture" type="checkbox" class="switch" />
+          </label>
+        </div>
+        <div class="card">
+          <h2>Hotkeys</h2>
+          <table class="hotkeys">
+            <tr><td>Suggest a reply</td><td><kbd class="hk-j"></kbd></td></tr>
+            <tr><td>Start / stop captions</td><td><kbd class="hk-k"></kbd></td></tr>
+            <tr><td>Click-through on / off</td><td><kbd class="hk-l"></kbd></td></tr>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

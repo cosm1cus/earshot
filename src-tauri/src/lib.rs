@@ -1,6 +1,8 @@
+mod ai;
 // asr and speakers are public for examples/eval.rs.
 pub mod asr;
 mod audio;
+mod scenarios;
 pub mod speakers;
 mod transcript;
 
@@ -28,6 +30,13 @@ const LOCK_SHORTCUT: &str = "ctrl+shift+KeyL";
 const CAPTURE_SHORTCUT: &str = "super+shift+KeyK";
 #[cfg(not(target_os = "macos"))]
 const CAPTURE_SHORTCUT: &str = "ctrl+shift+KeyK";
+#[cfg(target_os = "macos")]
+const ASK_SHORTCUT: &str = "super+shift+KeyJ";
+#[cfg(not(target_os = "macos"))]
+const ASK_SHORTCUT: &str = "ctrl+shift+KeyJ";
+
+/// Windows of the app: the caption overlay, the AI answer card and Settings.
+const WINDOWS: [&str; 3] = ["main", "assistant", "settings"];
 
 /// Payload of the `caption` event.
 #[derive(Clone, Serialize)]
@@ -251,6 +260,13 @@ fn start_pipeline(
                 if let Some(t) = &transcript {
                     t.lock().unwrap().append(speaker.as_deref(), &text);
                 }
+                let who = match (&speaker, source) {
+                    (Some(s), _) => s.clone(),
+                    (None, Source::Mic) => "You".to_string(),
+                    (None, Source::System) => "Speaker".to_string(),
+                };
+                app.state::<ai::Ai>()
+                    .on_final_line(&app, &who, &text, source == Source::Mic);
                 let _ = app.emit(
                     "caption",
                     CaptionEvent {
@@ -282,6 +298,7 @@ fn start(
         .clone()
         .ok_or("Model is not loaded yet")?;
     stop_all(&state);
+    app.state::<ai::Ai>().clear_transcript();
 
     let extractor = if speakers {
         state.speaker_extractor.lock().unwrap().clone()
@@ -470,11 +487,17 @@ fn hotkey_label(spec: &str) -> String {
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let lock = MenuItem::with_id(app, "lock", "Lock / unlock overlay", true, Some("CmdOrCtrl+Shift+L"))?;
     let capture = MenuItem::with_id(app, "capture", "Start / stop captions", true, Some("CmdOrCtrl+Shift+K"))?;
+    let ask = MenuItem::with_id(app, "ask", "Suggest a reply (AI)", true, Some("CmdOrCtrl+Shift+J"))?;
     let show = MenuItem::with_id(app, "show", "Show / hide overlay", true, None::<&str>)?;
     let folder = MenuItem::with_id(app, "folder", "Open transcripts folder", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "Settings and scenarios…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&lock, &capture, &show, &folder, &sep, &quit])?;
+    let sep2 = PredefinedMenuItem::separator(app)?;
+    let menu = Menu::with_items(
+        app,
+        &[&lock, &capture, &ask, &sep, &show, &folder, &settings, &sep2, &quit],
+    )?;
 
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("Live Captions")
@@ -488,6 +511,8 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             "folder" => {
                 let _ = open_transcripts(app.clone(), app.state::<AppState>());
             }
+            "ask" => ask_from_hotkey(app),
+            "settings" => show_settings(app),
             "quit" => app.exit(0),
             _ => {}
         });
@@ -498,14 +523,178 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/* ---------------------------------------------------- AI & scenarios -- */
+
+fn ask_from_hotkey(app: &AppHandle) {
+    if let Err(e) = app.state::<ai::Ai>().ask_now(app) {
+        let _ = app.emit("notice", format!("{e:#}"));
+    }
+}
+
+fn show_settings(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("settings") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+/// Keeps every window out of screenshots, recordings and screen sharing
+/// (Windows: WDA_EXCLUDEFROMCAPTURE, macOS: NSWindowSharingNone).
+fn apply_capture_protection(app: &AppHandle, hidden: bool) {
+    for label in WINDOWS {
+        if let Some(w) = app.get_webview_window(label) {
+            if let Err(e) = w.set_content_protected(hidden) {
+                log::warn!("content protection on {label}: {e}");
+            }
+        }
+    }
+}
+
+fn scenarios_dir(app: &AppHandle) -> PathBuf {
+    let docs = app
+        .path()
+        .document_dir()
+        .or_else(|_| app.path().home_dir())
+        .unwrap_or_else(|_| PathBuf::from("."));
+    scenarios::dir(&docs)
+}
+
+#[tauri::command]
+fn ai_get_config(ai: State<ai::Ai>) -> ai::Config {
+    ai.config()
+}
+
+#[tauri::command]
+fn ai_set_config(app: AppHandle, ai: State<ai::Ai>, config: ai::Config) -> Result<(), String> {
+    let hide = config.hide_from_capture;
+    ai.set_config(config).map_err(|e| format!("{e:#}"))?;
+    apply_capture_protection(&app, hide);
+    let _ = app.emit("ai-config", ai.config());
+    Ok(())
+}
+
+#[tauri::command]
+fn ai_key_status(ai: State<ai::Ai>) -> ai::KeyStatus {
+    ai.key_status()
+}
+
+#[tauri::command]
+fn ai_set_key(ai: State<ai::Ai>, key: String) -> Result<ai::KeyStatus, String> {
+    ai.set_key(&key).map_err(|e| format!("{e:#}"))?;
+    Ok(ai.key_status())
+}
+
+#[tauri::command]
+fn ai_clear_key(ai: State<ai::Ai>) -> Result<ai::KeyStatus, String> {
+    ai.clear_key().map_err(|e| format!("{e:#}"))?;
+    Ok(ai.key_status())
+}
+
+/// Validates the saved key against the free Models endpoint.
+#[tauri::command]
+async fn ai_test_key(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<ai::Ai>().test_key())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+fn ai_ask_now(app: AppHandle, ai: State<ai::Ai>) -> Result<(), String> {
+    ai.ask_now(&app).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+fn ai_usage(ai: State<ai::Ai>) -> ai::Usage {
+    ai.usage()
+}
+
+#[tauri::command]
+fn scenarios_list(app: AppHandle) -> Result<Vec<scenarios::ScenarioInfo>, String> {
+    scenarios::list(&scenarios_dir(&app)).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+fn scenario_read(app: AppHandle, name: String) -> Result<String, String> {
+    scenarios::read(&scenarios_dir(&app), &name).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+fn scenario_save(
+    app: AppHandle,
+    ai: State<ai::Ai>,
+    name: String,
+    content: String,
+    old_name: Option<String>,
+) -> Result<String, String> {
+    let saved = scenarios::write(&scenarios_dir(&app), &name, &content, old_name.as_deref())
+        .map_err(|e| format!("{e:#}"))?;
+    // Keep the active scenario pointing at a renamed file.
+    let mut config = ai.config();
+    if old_name.is_some() && config.scenario == old_name {
+        config.scenario = Some(saved.clone());
+        ai.set_config(config).map_err(|e| format!("{e:#}"))?;
+        let _ = app.emit("ai-config", ai.config());
+    }
+    Ok(saved)
+}
+
+#[tauri::command]
+fn scenario_delete(app: AppHandle, ai: State<ai::Ai>, name: String) -> Result<(), String> {
+    scenarios::delete(&scenarios_dir(&app), &name).map_err(|e| format!("{e:#}"))?;
+    let mut config = ai.config();
+    if config.scenario.as_deref() == Some(name.as_str()) {
+        config.scenario = None;
+        ai.set_config(config).map_err(|e| format!("{e:#}"))?;
+        let _ = app.emit("ai-config", ai.config());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn scenario_template() -> &'static str {
+    scenarios::TEMPLATE
+}
+
+#[tauri::command]
+fn open_scenarios_folder(app: AppHandle) -> Result<(), String> {
+    let dir = scenarios_dir(&app);
+    scenarios::ensure(&dir).map_err(|e| format!("{e:#}"))?;
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_settings(app: AppHandle) {
+    show_settings(&app);
+}
+
+#[tauri::command]
+fn open_url(app: AppHandle, url: String) -> Result<(), String> {
+    // Only the pages the Settings window links to.
+    if !url.starts_with("https://platform.claude.com/") && !url.starts_with("https://console.anthropic.com/") {
+        return Err("blocked".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let lock_shortcut: Shortcut = LOCK_SHORTCUT.parse().expect("valid shortcut");
     let capture_shortcut: Shortcut = CAPTURE_SHORTCUT.parse().expect("valid shortcut");
+    let ask_shortcut: Shortcut = ASK_SHORTCUT.parse().expect("valid shortcut");
 
     let shortcuts = vec![
         (lock_shortcut, hotkey_label(LOCK_SHORTCUT)),
         (capture_shortcut, hotkey_label(CAPTURE_SHORTCUT)),
+        (ask_shortcut, hotkey_label(ASK_SHORTCUT)),
     ];
 
     tauri::Builder::default()
@@ -538,6 +727,8 @@ pub fn run() {
                         toggle_click_through(app);
                     } else if *shortcut == capture_shortcut {
                         let _ = app.emit("toggle-capture", ());
+                    } else if *shortcut == ask_shortcut {
+                        ask_from_hotkey(app);
                     }
                 })
                 .build(),
@@ -545,6 +736,12 @@ pub fn run() {
         .manage(AppState::default())
         .setup(move |app| {
             log::info!("Live Captions {} starting", app.package_info().version);
+            let handle = app.handle().clone();
+            let config_dir = handle.path().app_config_dir().unwrap_or_else(|_| PathBuf::from("."));
+            let ai = ai::Ai::new(config_dir, scenarios_dir(&handle));
+            let hide = ai.config().hide_from_capture;
+            app.manage(ai);
+            apply_capture_protection(&handle, hide);
             register_shortcuts(app, &shortcuts);
             place_on_first_run(app);
             setup_tray(app)?;
@@ -558,8 +755,34 @@ pub fn run() {
             take_notices,
             autostart_requested,
             open_transcripts,
-            set_click_through
+            set_click_through,
+            ai_get_config,
+            ai_set_config,
+            ai_key_status,
+            ai_set_key,
+            ai_clear_key,
+            ai_test_key,
+            ai_ask_now,
+            ai_usage,
+            scenarios_list,
+            scenario_read,
+            scenario_save,
+            scenario_delete,
+            scenario_template,
+            open_scenarios_folder,
+            open_settings,
+            open_url,
+            quit
         ])
+        // The answer card and Settings hide instead of closing, so they reopen instantly.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() != "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {

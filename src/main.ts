@@ -1,4 +1,4 @@
-import { api, isDemo, type CaptionEvent, type LevelEvent, type Source, type Status } from "./api";
+import { api, isDemo, type AiEvent, type CaptionEvent, type LevelEvent, type Source, type Status } from "./api";
 import { hydrateIcons, icon } from "./icons";
 
 /* --------------------------------------------------------------- state -- */
@@ -274,6 +274,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   hydrateIcons();
   lockBadge.querySelector("span")!.innerHTML = `Click-through on · ${hotkey("L")} to unlock`;
   $<HTMLButtonElement>("lock").title = `Click-through mode (${hotkeyText("L")} to unlock)`;
+  $<HTMLButtonElement>("ask").title = `Suggest a reply with AI (${hotkeyText("J")})`;
   applySettings();
   renderToggle();
   render();
@@ -283,7 +284,6 @@ window.addEventListener("DOMContentLoaded", async () => {
   for (const b of sourceButtons) b.addEventListener("click", () => update({ source: b.dataset.source as SourceChoice }));
   speakersBtn.addEventListener("click", () => update({ speakers: !settings.speakers }));
   saveBtn.addEventListener("click", () => update({ save: !settings.save }));
-  $("folder").addEventListener("click", () => api.openTranscripts().catch((e) => toast(String(e), "error")));
   $("clear").addEventListener("click", () => {
     finals.length = 0;
     partials.clear();
@@ -291,7 +291,9 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
   $("lock").addEventListener("click", () => api.setClickThrough(true));
   $("hide").addEventListener("click", () => api.hideWindow());
-  $("close").addEventListener("click", () => api.closeWindow());
+  $("close").addEventListener("click", () => api.quit());
+  $("prefs").addEventListener("click", () => api.openSettings());
+  $("ask").addEventListener("click", () => api.aiAskNow().catch((e) => toast(String(e), "error", 6000)));
 
   settingsBtn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -318,6 +320,11 @@ window.addEventListener("DOMContentLoaded", async () => {
   await api.on<boolean>("click-through", onClickThrough);
   await api.on<null>("toggle-capture", () => void toggle());
   await api.on<string>("notice", (msg) => toast(msg));
+  await api.on<AiEvent>("ai", (e) => {
+    const askBtn = $<HTMLButtonElement>("ask");
+    if (e.kind === "start") askBtn.classList.add("busy");
+    if (e.kind === "done" || e.kind === "error") askBtn.classList.remove("busy");
+  });
   for (const notice of await api.takeNotices()) toast(notice, "error", 6000);
   // The model may have finished loading before we subscribed.
   onStatus(await api.getStatus());

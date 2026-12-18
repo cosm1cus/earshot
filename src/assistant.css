@@ -1,0 +1,282 @@
+/* AI answer card — same dark glass as the caption overlay. */
+
+:root {
+  --text: #ffffff;
+  --muted: rgba(235, 236, 245, 0.58);
+  --faint: rgba(235, 236, 245, 0.34);
+  --line: rgba(255, 255, 255, 0.09);
+  --violet: #a78bfa;
+  --sky: #38bdf8;
+  --danger: #fb7185;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+}
+
+body.demo {
+  padding: 14px;
+  background: linear-gradient(135deg, #1f2937 0%, #0f172a 45%, #312e81 100%);
+}
+
+.icon {
+  display: block;
+  flex: none;
+}
+
+#card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-radius: 16px;
+  color: var(--text);
+  background: rgba(17, 16, 26, 0.9);
+  border: 1px solid rgba(167, 139, 250, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+}
+
+/* Thin animated accent while the model is writing. */
+#card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--violet), var(--sky), transparent);
+  background-size: 200% 100%;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+#card.writing::before {
+  opacity: 1;
+  animation: sweep 1.4s linear infinite;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 4px 14px;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #ddd6fe;
+}
+
+.brand .icon {
+  color: var(--violet);
+}
+
+.chip {
+  max-width: 45%;
+  padding: 2px 8px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.16);
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgba(139, 92, 246, 0.3);
+}
+
+.chip[hidden],
+#nav[hidden],
+#question[hidden] {
+  display: none;
+}
+
+.spacer {
+  flex: 1;
+  align-self: stretch;
+}
+
+#nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 2px solid rgba(167, 139, 250, 0.7);
+  outline-offset: 1px;
+}
+
+button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: var(--muted);
+}
+
+.icon-btn:hover:not(:disabled) {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+#question {
+  margin: 2px 14px 0;
+  font-size: 13px;
+  font-style: italic;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#answer {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 16px 6px;
+  overflow-y: auto;
+  font-size: 18px;
+  line-height: 1.45;
+  font-weight: 520;
+  white-space: pre-wrap;
+  user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+#answer .thinking {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+#answer .dots {
+  display: inline-flex;
+  gap: 4px;
+}
+
+#answer .dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--violet);
+  animation: bounce 1s var(--ease) infinite;
+}
+
+#answer .dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+#answer .dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+#answer .error {
+  color: #fecdd3;
+  font-size: 15px;
+}
+
+#answer .hint {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+footer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 8px 16px;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+#meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.text-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.text-btn:hover:not(:disabled) {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.text-btn.ok {
+  color: #6ee7b7;
+}
+
+@keyframes sweep {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.5;
+  }
+  50% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}

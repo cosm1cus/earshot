@@ -383,10 +383,46 @@ button:disabled {
   background: #fb5f7a;
 }
 
+.ai-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px 0 10px;
+  margin-left: 4px;
+  border-radius: 8px;
+  font-weight: 650;
+  white-space: nowrap;
+  color: #ede9fe;
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.35), rgba(56, 189, 248, 0.25));
+  box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.45);
+  transition: filter 0.12s, transform 0.08s;
+}
+
+.ai-btn:hover:not(:disabled) {
+  filter: brightness(1.25);
+}
+
+.ai-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ai-btn.busy .icon {
+  animation: spin-pulse 1.2s var(--ease) infinite;
+}
+
+@keyframes spin-pulse {
+  50% {
+    transform: rotate(18deg) scale(1.15);
+    opacity: 0.6;
+  }
+}
+
 /* Narrow overlay: icons only. */
 @media (max-width: 760px) {
   .segmented button span,
-  .primary .label {
+  .primary .label,
+  .ai-btn .label {
     display: none;
   }
   .segmented button {
@@ -398,9 +434,9 @@ button:disabled {
   }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 560px) {
   #clear,
-  #folder {
+  #prefs {
     display: none;
   }
 }

@@ -3,12 +3,16 @@
   "identifier": "default",
   "description": "Capability for the main window",
   "windows": [
-    "main"
+    "main",
+    "assistant",
+    "settings"
   ],
   "permissions": [
     "core:default",
     "core:window:allow-close",
     "core:window:allow-hide",
+    "core:window:allow-set-focus",
+    "core:window:allow-show",
     "core:window:allow-start-dragging"
   ]
 }

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/assistant.css" />
+    <title>Live Captions — Suggestion</title>
+    <script type="module" src="/src/assistant.ts" defer></script>
+  </head>
+  <body>
+    <article id="card" data-tauri-drag-region>
+      <header data-tauri-drag-region>
+        <span class="brand" data-tauri-drag-region><i data-icon="sparkles" data-size="15"></i>Suggested reply</span>
+        <span id="scenario" class="chip" hidden></span>
+        <span class="spacer" data-tauri-drag-region></span>
+        <span id="nav" hidden>
+          <button id="prev" class="icon-btn" aria-label="Previous suggestion"><i data-icon="chevronLeft" data-size="15"></i></button>
+          <span id="pos"></span>
+          <button id="next" class="icon-btn" aria-label="Next suggestion"><i data-icon="chevronRight" data-size="15"></i></button>
+        </span>
+        <button id="close" class="icon-btn" aria-label="Hide" title="Hide (Esc)"><i data-icon="close" data-size="15"></i></button>
+      </header>
+      <p id="question" hidden></p>
+      <section id="answer" aria-live="polite"></section>
+      <footer>
+        <span id="meta"></span>
+        <span class="spacer"></span>
+        <button id="copy" class="text-btn" disabled><i data-icon="copy" data-size="14"></i><span>Copy</span></button>
+        <button id="again" class="text-btn"><i data-icon="refresh" data-size="14"></i><span>Ask again</span></button>
+      </footer>
+    </article>
+  </body>
+</html>
