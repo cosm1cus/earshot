@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use live_captions_lib::{asr, speakers};
+use earshot_lib::{asr, speakers};
 use serde::{Deserialize, Serialize};
 
 /// A finished line from speech recognition, before speaker labelling.

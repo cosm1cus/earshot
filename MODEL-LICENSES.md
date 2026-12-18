@@ -1,6 +1,6 @@
 # Speech model licenses
 
-Live Captions' own code is MIT-licensed (see `LICENSE`). The speech models it runs are not part of that
+Earshot's own code is MIT-licensed (see `LICENSE`). The speech models it runs are not part of that
 license: they are NVIDIA and Silero models, converted to ONNX by the [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
 project, and each keeps its own license.
 

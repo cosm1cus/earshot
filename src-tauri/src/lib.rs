@@ -106,7 +106,7 @@ fn set_status(app: &AppHandle, status: Status) {
 /// Where to look for models, in priority order.
 fn model_search_dirs(app: &AppHandle) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Some(dir) = std::env::var_os("LIVE_CAPTIONS_MODEL_DIR") {
+    if let Some(dir) = std::env::var_os("EARSHOT_MODEL_DIR") {
         dirs.push(PathBuf::from(dir));
     }
     if let Ok(dir) = app.path().app_data_dir() {
@@ -125,12 +125,27 @@ fn model_search_dirs(app: &AppHandle) -> Vec<PathBuf> {
     dirs
 }
 
-fn transcripts_dir(app: &AppHandle) -> PathBuf {
-    app.path()
+/// `Documents/Earshot`: transcripts, and scenarios in `Scenarios/`. The app was called
+/// Live Captions before 1.0 went public; its old folder is moved here once.
+fn documents_home(app: &AppHandle) -> PathBuf {
+    let docs = app
+        .path()
         .document_dir()
         .or_else(|_| app.path().home_dir())
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join("Live Captions")
+        .unwrap_or_else(|_| PathBuf::from("."));
+    let home = docs.join("Earshot");
+    let old = docs.join("Live Captions");
+    if !home.exists() && old.is_dir() {
+        match std::fs::rename(&old, &home) {
+            Ok(()) => log::info!("moved {} to {}", old.display(), home.display()),
+            Err(e) => log::warn!("cannot move {}: {e}", old.display()),
+        }
+    }
+    home
+}
+
+fn transcripts_dir(app: &AppHandle) -> PathBuf {
+    documents_home(app)
 }
 
 /// Where a downloaded multilingual model goes.
@@ -502,11 +517,11 @@ fn get_status(state: State<AppState>) -> Option<Status> {
     state.status.lock().unwrap().clone()
 }
 
-/// `LIVE_CAPTIONS_AUTOSTART=1` starts captions as soon as the model is ready
+/// `EARSHOT_AUTOSTART=1` starts captions as soon as the model is ready
 /// (for automated checks and kiosk-style use).
 #[tauri::command]
 fn autostart_requested() -> bool {
-    std::env::var("LIVE_CAPTIONS_AUTOSTART").is_ok_and(|v| v == "1")
+    std::env::var("EARSHOT_AUTOSTART").is_ok_and(|v| v == "1")
 }
 
 #[tauri::command]
@@ -674,7 +689,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     )?;
 
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("Live Captions")
+        .tooltip("Earshot")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "lock" => toggle_click_through(app),
@@ -754,12 +769,7 @@ fn apply_capture_protection(app: &AppHandle, hidden: bool) {
 }
 
 fn scenarios_dir(app: &AppHandle) -> PathBuf {
-    let docs = app
-        .path()
-        .document_dir()
-        .or_else(|_| app.path().home_dir())
-        .unwrap_or_else(|_| PathBuf::from("."));
-    scenarios::dir(&docs)
+    scenarios::dir(&documents_home(app))
 }
 
 #[tauri::command]
@@ -953,7 +963,7 @@ pub fn run() {
         )
         .manage(AppState::default())
         .setup(move |app| {
-            log::info!("Live Captions {} starting", app.package_info().version);
+            log::info!("Earshot {} starting", app.package_info().version);
             let handle = app.handle().clone();
             let config_dir = handle
                 .path()

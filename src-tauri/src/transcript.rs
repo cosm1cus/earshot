@@ -29,7 +29,7 @@ impl Transcript {
             file: BufWriter::new(file),
         };
         t.write_raw(&format!(
-            "Live Captions — {}\n\n",
+            "Earshot — {}\n\n",
             now.format("%Y-%m-%d %H:%M")
         ));
         Ok(t)

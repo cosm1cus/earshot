@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Live Captions for macOS (Apple Silicon): dist-installers/Live Captions_<version>_aarch64.dmg
+# Builds Earshot for macOS (Apple Silicon): dist-installers/Earshot_<version>_aarch64.dmg
 #
 #   bash scripts/build-mac.sh            # build
 #   bash scripts/build-mac.sh --install  # build and copy the app to /Applications
@@ -62,16 +62,16 @@ echo "App:  $app"
 echo "DMG:  $root/dist-installers/$(basename "$dmg")"
 
 if [ "${1:-}" = "--install" ]; then
-  rm -rf "/Applications/Live Captions.app"
+  rm -rf "/Applications/Earshot.app"
   cp -R "$app" /Applications/
-  echo "Installed to /Applications/Live Captions.app"
+  echo "Installed to /Applications/Earshot.app"
 fi
 
 cat <<'EOF'
 
 First launch on macOS:
   - Allow "Microphone" when asked (for the Microphone source).
-  - For "System audio", allow Live Captions in
+  - For "System audio", allow Earshot in
     System Settings > Privacy & Security > Screen & System Audio Recording
     (section "System Audio Recording Only"), then press Start again.
 EOF

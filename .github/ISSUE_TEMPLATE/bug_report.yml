@@ -29,7 +29,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Live Captions version
+      label: Earshot version
       description: In the name of the installer or dmg you downloaded.
       placeholder: 1.0.0
     validations:

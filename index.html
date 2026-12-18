@@ -4,14 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="stylesheet" href="/src/styles.css" />
-    <title>Live Captions</title>
+    <title>Earshot</title>
     <script type="module" src="/src/main.ts" defer></script>
   </head>
 
   <body>
     <div id="panel" data-tauri-drag-region>
       <!-- Floating controls: shown while the pointer is over the overlay. -->
-      <header id="toolbar" role="toolbar" aria-label="Live Captions controls">
+      <header id="toolbar" role="toolbar" aria-label="Earshot controls">
         <span class="grip" data-tauri-drag-region title="Drag to move"><i data-icon="grip"></i></span>
 
         <div class="segmented" role="radiogroup" aria-label="Audio source">
@@ -31,7 +31,7 @@
         <span class="divider"></span>
 
         <button id="speakers" class="icon-btn switch" title="Label speakers by voice" aria-label="Speaker labels"><i data-icon="users"></i></button>
-        <button id="save" class="icon-btn switch" title="Save transcript to Documents/Live Captions" aria-label="Save transcript"><i data-icon="file"></i></button>
+        <button id="save" class="icon-btn switch" title="Save transcript to Documents/Earshot" aria-label="Save transcript"><i data-icon="file"></i></button>
         <button id="clear" class="icon-btn" title="Clear captions" aria-label="Clear captions"><i data-icon="eraser"></i></button>
         <button id="settings-btn" class="icon-btn" title="Appearance" aria-label="Appearance" aria-expanded="false"><i data-icon="sliders"></i></button>
         <button id="prefs" class="icon-btn" title="Settings, AI assistant and scenarios" aria-label="Settings"><i data-icon="cog"></i></button>

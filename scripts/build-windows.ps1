@@ -1,4 +1,4 @@
-# Builds the Windows installer: dist\Live Captions_<version>_x64-setup.exe
+# Builds the Windows installer: dist\Earshot_<version>_x64-setup.exe
 # Needs: Rust (rustup), Node.js 20+, Visual Studio Build Tools (C++), WebView2 (built into Windows 11).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot

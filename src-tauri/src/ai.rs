@@ -28,7 +28,7 @@ const ANTHROPIC_VERSION: &str = "2026-10-21";
 const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
 const OPENAI_URL: &str = "https://api.openai.com/v1";
 const GEMINI_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
-const KEY_SERVICE: &str = "Live Captions";
+const KEY_SERVICE: &str = "Earshot";
 
 /// Transcript sent with each request: the most recent lines up to this size.
 const CONTEXT_CHARS: usize = 6_000;

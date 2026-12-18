@@ -77,9 +77,9 @@ fn find_onnx(dir: &Path, prefix: &str) -> Result<String> {
         .ok_or_else(|| anyhow!("no {prefix}*.onnx in {}", dir.display()))
 }
 
-/// "cuda" in GPU builds, "cpu" otherwise; `LIVE_CAPTIONS_PROVIDER` overrides it.
+/// "cuda" in GPU builds, "cpu" otherwise; `EARSHOT_PROVIDER` overrides it.
 pub fn default_provider() -> String {
-    std::env::var("LIVE_CAPTIONS_PROVIDER").unwrap_or_else(|_| {
+    std::env::var("EARSHOT_PROVIDER").unwrap_or_else(|_| {
         if cfg!(feature = "cuda") {
             "cuda"
         } else {
@@ -139,11 +139,11 @@ pub struct AudioChunk {
 
 /// Pause after the last word that closes a caption line. Measured in fed
 /// audio, which runs ahead of the decoded words by the model's latency
-/// (~0.6 s), so this is ~0.9 s of real silence. `LIVE_CAPTIONS_LINE_GAP` overrides it.
+/// (~0.6 s), so this is ~0.9 s of real silence. `EARSHOT_LINE_GAP` overrides it.
 const LINE_GAP_SECS: f32 = 1.5;
 
 fn line_gap_secs() -> f32 {
-    std::env::var("LIVE_CAPTIONS_LINE_GAP")
+    std::env::var("EARSHOT_LINE_GAP")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(LINE_GAP_SECS)

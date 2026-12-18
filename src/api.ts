@@ -260,7 +260,7 @@ function demoApi(): Api {
       play(speakers);
       return {
         devices: sources.map((s) => (s === "mic" ? "MacBook Air Microphone" : "Headphones (Demo)")),
-        transcript: "Documents/Live Captions/2026-12-17_14-00-00.txt",
+        transcript: "Documents/Earshot/2026-12-17_14-00-00.txt",
         speakers,
       };
     },

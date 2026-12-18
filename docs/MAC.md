@@ -1,29 +1,29 @@
-# Live Captions на MacBook (Apple Silicon)
+# Earshot на MacBook (Apple Silicon)
 
 Застосунок збирається на самому Mac: Apple не дозволяє збирати macOS-застосунки на Windows.
 Потрібно ~3 ГБ вільного місця і ~15 хвилин (більшість — перша компіляція).
 
 ## 1. Перенести проєкт
 Найпростіше — архів з вихідним кодом (~1 МБ, без моделей і збірок):
-- на ПК: `dist-installers\live-captions-src.zip` (або `git archive --format=zip -o live-captions-src.zip HEAD`);
-- перекинути на Mac (AirDrop / хмара / флешка) і розпакувати, наприклад у `~/live-captions`.
+- на ПК: `dist-installers\earshot-src.zip` (або `git archive --format=zip -o earshot-src.zip HEAD`);
+- перекинути на Mac (AirDrop / хмара / флешка) і розпакувати, наприклад у `~/earshot`.
 
 ## 2. Зібрати й встановити
 У Terminal:
 ```bash
-cd ~/live-captions
+cd ~/earshot
 bash scripts/build-mac.sh --install
 ```
 Скрипт сам:
 - попросить встановити **Xcode Command Line Tools**, якщо їх немає (після встановлення — запустити скрипт ще раз);
 - встановить **Rust** (rustup) і **Node.js** (через Homebrew; якщо Homebrew немає — підкаже поставити Node з nodejs.org);
 - завантажить моделі (~700 МБ);
-- збере `Live Captions.app` і `.dmg` (`dist-installers/`), з `--install` — скопіює застосунок у `/Applications`.
+- збере `Earshot.app` і `.dmg` (`dist-installers/`), з `--install` — скопіює застосунок у `/Applications`.
 
 ## 3. Перший запуск і дозволи
-1. Відкрий **Live Captions** з Launchpad / Applications. Оверлей з'явиться внизу екрана, іконка — в рядку меню.
+1. Відкрий **Earshot** з Launchpad / Applications. Оверлей з'явиться внизу екрана, іконка — в рядку меню.
 2. **System audio** (звук дзвінків/відео): натисни Start → macOS попросить дозвіл на запис системного звуку,
-   або увімкни вручну: *System Settings → Privacy & Security → Screen & System Audio Recording → System Audio Recording Only → Live Captions*.
+   або увімкни вручну: *System Settings → Privacy & Security → Screen & System Audio Recording → System Audio Recording Only → Earshot*.
    Після зміни дозволу натисни Stop/Start.
 3. **Microphone**: при першому Start з джерелом Microphone macOS спитає дозвіл.
 

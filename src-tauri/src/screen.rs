@@ -23,7 +23,7 @@ pub fn capture_jpeg_base64(point: Option<(i32, i32)>) -> Result<String> {
     };
     let rgba = monitor
         .capture_image()
-        .context("screen capture failed (on macOS allow Screen Recording for Live Captions)")?;
+        .context("screen capture failed (on macOS allow Screen Recording for Earshot)")?;
     let mut img = DynamicImage::ImageRgba8(rgba);
     if img.width().max(img.height()) > MAX_EDGE {
         img = img.resize(MAX_EDGE, MAX_EDGE, FilterType::Triangle);

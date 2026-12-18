@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Live Captions listens to your microphone to show live subtitles.</string>
+  <string>Earshot listens to your microphone to show live subtitles.</string>
   <key>NSAudioCaptureUsageDescription</key>
-  <string>Live Captions listens to system audio to show live subtitles for calls and videos.</string>
+  <string>Earshot listens to system audio to show live subtitles for calls and videos.</string>
 </dict>
 </plist>

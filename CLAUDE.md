@@ -1,4 +1,4 @@
-# Live Captions — notes for Claude
+# Earshot — notes for Claude
 
 Context carried over from the Windows session where this project was built (Nov–Dec 2026).
 
@@ -14,7 +14,7 @@ Context carried over from the Windows session where this project was built (Nov�
   (RTX 5070 Ti, i5-12400F, Windows 11).
 - **macOS has never been compiled.** Next step: on the MacBook Air M4 run `bash scripts/build-mac.sh --install`,
   fix whatever breaks, then check: overlay transparency, tray (menu bar), `⌘⇧L` / `⌘⇧K`, mic permission,
-  System Audio Recording permission (cpal process tap, macOS 14.2+), transcripts in `~/Documents/Live Captions`.
+  System Audio Recording permission (cpal process tap, macOS 14.2+), transcripts in `~/Documents/Earshot`.
   A cross-check from Windows was impossible (objc2-exception-helper needs the Apple SDK).
 
 ## Architecture in one breath
@@ -37,7 +37,7 @@ The AI path was never run against the real API (no key on the build machine) —
 ## Build workflow (keep it fast)
 - Batch features; test each in the fast loop; build the installer **once** at the end.
 - UI only: `npm run dev` (browser, demo backend, instant reload).
-- App: `scripts/build-fast.ps1 -Run` → `target/fast/live-captions.exe` (no LTO, incremental: seconds after the first build).
+- App: `scripts/build-fast.ps1 -Run` → `target/fast/earshot.exe` (no LTO, incremental: seconds after the first build).
 - Pipelines: `cargo build --profile fast --example eval` + `scripts/eval/*`.
 - Windows links with `rust-lld` (`src-tauri/.cargo/config.toml`): incremental debug builds 23 s → 5 s.
 - Installer: `scripts/build-windows.ps1` (full LTO, NSIS) only for a release.
@@ -46,17 +46,22 @@ The AI path was never run against the real API (no key on the build machine) —
 - Models: `bash scripts/download-models.sh` (→ `models/`, not in git).
 - Dev: `npm install && npm run tauri dev`.
 - Eval (needs `testdata/`, which lives only on the PC): see `scripts/eval/README.md`.
-- `LIVE_CAPTIONS_AUTOSTART=1` starts captions on launch (handy for testing without clicking);
-  `LIVE_CAPTIONS_MODEL_DIR` points at a models folder.
+- `EARSHOT_AUTOSTART=1` starts captions on launch (handy for testing without clicking);
+  `EARSHOT_MODEL_DIR` points at a models folder.
 - Don't synthesize keystrokes to test hotkeys while the user is at the computer.
 
-## Releases and going public
-- The repo is private but ready to publish: MIT `LICENSE`, `MODEL-LICENSES.md` (bundled into the app), `CHANGELOG.md`,
-  issue templates, `.github/workflows/ci.yml` (clippy `-D warnings` + tests on Windows and macOS; runs only by hand
-  while the repo is private) and `release.yml` (tag `vX.Y.Z` = `tauri.conf.json` version → NSIS + dmg + checksums
+## Name
+- The app was called **Live Captions** until the repo went public; it is now **Earshot** (repo `cosm1cus/earshot`,
+  crate `earshot`, env vars `EARSHOT_*`). The bundle identifier `com.livecaptions.desktop`, the localStorage key
+  `live-captions-settings` and the local folder `D:\04_Projects\live_captions` keep the old name on purpose:
+  settings, the downloaded model, window positions and logs live under them. `Documents/Live Captions` is moved
+  to `Documents/Earshot` on first start (`documents_home` in `lib.rs`).
+
+## Releases
+- The repo is public: MIT `LICENSE`, `MODEL-LICENSES.md` (bundled into the app), `CHANGELOG.md`,
+  issue templates, `.github/workflows/ci.yml` (clippy `-D warnings` + tests on Windows and macOS, cached dependencies) and `release.yml` (tag `vX.Y.Z` = `tauri.conf.json` version → NSIS + dmg + checksums
   + THIRD-PARTY-NOTICES.html on a GitHub release).
-- Commit with the GitHub noreply address (set in this repo's git config). Before flipping to public: decide whether
-  `CLAUDE.md` stays, and rewrite old commits that carry a personal email.
+- Commit with the GitHub noreply address (set in this repo's git config); history was rewritten to it.
 
 ## Parked
 GPU path (Parakeet Unified fp16 via CUDA, Windows only) — see `docs/PROGRESS.md`, "Перевірка GPU".

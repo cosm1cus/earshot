@@ -1,6 +1,6 @@
 //! Scenarios: Markdown files the AI assistant leans on when suggesting replies
 //! (who you are, what the call is about, facts to use, tone, things to avoid).
-//! They live in `Documents/Live Captions/Scenarios/<name>.md`, so they can also
+//! They live in `Documents/Earshot/Scenarios/<name>.md`, so they can also
 //! be edited in any text editor and synced or backed up like normal files.
 
 use std::path::{Path, PathBuf};
@@ -76,8 +76,9 @@ Discounts or delivery dates — say I'll confirm by email.
     ),
 ];
 
-pub fn dir(documents: &Path) -> PathBuf {
-    documents.join("Live Captions").join("Scenarios")
+/// `home` is the app's folder in Documents.
+pub fn dir(home: &Path) -> PathBuf {
+    home.join("Scenarios")
 }
 
 /// Creates the folder, and the example scenarios the first time.

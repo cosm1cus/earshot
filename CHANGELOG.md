@@ -13,4 +13,4 @@ The first release.
   on request or automatically on other people's questions; Markdown scenarios; optional screenshot context.
 - Windows hidden from screen sharing and recordings; panic hotkey that stops and hides everything.
 - Always-on-top overlay with click-through, text size, transparency and line count; tray / menu bar icon;
-  hotkeys; `.txt` transcripts in `Documents/Live Captions`; follows the default audio device.
+  hotkeys; `.txt` transcripts in `Documents/Earshot`; follows the default audio device.

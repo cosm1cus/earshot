@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Live Captions",
+  "productName": "Earshot",
   "version": "1.0.0",
   "identifier": "com.livecaptions.desktop",
   "build": {
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Live Captions",
+        "title": "Earshot",
         "width": 1000,
         "height": 200,
         "minWidth": 420,
@@ -29,7 +29,7 @@
       },
       {
         "label": "assistant",
-        "title": "Live Captions — Suggestion",
+        "title": "Earshot — Suggestion",
         "url": "assistant.html",
         "width": 520,
         "height": 250,
@@ -47,7 +47,7 @@
       },
       {
         "label": "settings",
-        "title": "Live Captions — Settings",
+        "title": "Earshot — Settings",
         "url": "settings.html",
         "width": 900,
         "height": 660,
@@ -66,7 +66,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "publisher": "Live Captions",
+    "publisher": "Earshot",
     "category": "Productivity",
     "shortDescription": "Live English captions for calls and videos",
     "longDescription": "Shows live English subtitles for any audio on your computer, with speaker labels and saved transcripts. Everything runs locally.",

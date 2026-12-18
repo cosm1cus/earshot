@@ -1,4 +1,4 @@
-# Quick optimized build for testing (no LTO, incremental): src-tauri\target\fast\live-captions.exe
+# Quick optimized build for testing (no LTO, incremental): src-tauri\target\fast\earshot.exe
 # Rebuilds in seconds after the first run. The installer still uses build-windows.ps1 (full LTO).
 #   scripts\build-fast.ps1          build
 #   scripts\build-fast.ps1 -Run     build and start it with the repo's models
@@ -18,10 +18,10 @@ $code = $LASTEXITCODE
 Pop-Location
 if ($code) { throw 'cargo build failed' }
 
-$exe = Join-Path $root 'src-tauri\target\fast\live-captions.exe'
+$exe = Join-Path $root 'src-tauri\target\fast\earshot.exe'
 Write-Host "Built: $exe"
 if ($Run) {
-    $env:LIVE_CAPTIONS_MODEL_DIR = Join-Path $root 'models'
-    Get-Process live-captions -ErrorAction SilentlyContinue | Stop-Process -Force
+    $env:EARSHOT_MODEL_DIR = Join-Path $root 'models'
+    Get-Process earshot -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Process $exe
 }

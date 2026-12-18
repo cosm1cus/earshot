@@ -100,4 +100,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/*.exe dist/*.dmg dist/SHA256SUMS.txt dist/THIRD-PARTY-NOTICES.html \
-            --title "Live Captions ${GITHUB_REF_NAME#v}" --generate-notes
+            --title "Earshot ${GITHUB_REF_NAME#v}" --generate-notes

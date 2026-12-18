@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="src-tauri/icons/128x128@2x.png" width="96" alt="Live Captions icon">
+  <img src="src-tauri/icons/128x128@2x.png" width="96" alt="Earshot icon">
 </p>
 
-<h1 align="center">Live Captions</h1>
+<h1 align="center">Earshot</h1>
 
 <p align="center">
   <b>Live subtitles for calls, videos and anything else your computer plays.</b><br>
@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cosm1cus/live-captions/actions/workflows/ci.yml"><img src="https://github.com/cosm1cus/live-captions/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/cosm1cus/live-captions/releases/latest"><img src="https://img.shields.io/github/v/release/cosm1cus/live-captions?color=8b5cf6" alt="Latest release"></a>
+  <a href="https://github.com/cosm1cus/earshot/actions/workflows/ci.yml"><img src="https://github.com/cosm1cus/earshot/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/cosm1cus/earshot/releases/latest"><img src="https://img.shields.io/github/v/release/cosm1cus/earshot?color=8b5cf6" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8b5cf6" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-27272a?logo=windows&logoColor=white" alt="Windows 10 / 11 x64">
   <img src="https://img.shields.io/badge/macOS-14.2%2B%20Apple%20Silicon-27272a?logo=apple&logoColor=white" alt="macOS 14.2+ Apple Silicon">
@@ -72,24 +72,24 @@
 
 ## Install
 
-From the [latest release](https://github.com/cosm1cus/live-captions/releases/latest):
+From the [latest release](https://github.com/cosm1cus/earshot/releases/latest):
 
-- **Windows 10 / 11:** `Live.Captions_<version>_x64-setup.exe`. It installs for the current user (no admin rights)
+- **Windows 10 / 11:** `Earshot_<version>_x64-setup.exe`. It installs for the current user (no admin rights)
   and has the English and speaker models inside. The installer isn't code-signed yet, so SmartScreen may warn
   the first time: *More info → Run anyway*.
-- **macOS 14.2+ (Apple Silicon):** `Live.Captions_<version>_aarch64.dmg`, drag the app to Applications. It isn't
+- **macOS 14.2+ (Apple Silicon):** `Earshot_<version>_aarch64.dmg`, drag the app to Applications. It isn't
   notarized yet, so open it the first time with right-click → *Open* (or allow it in *System Settings → Privacy & Security*).
-  macOS then asks for the **microphone**. For **system audio**, turn on Live Captions in
+  macOS then asks for the **microphone**. For **system audio**, turn on Earshot in
   *System Settings → Privacy & Security → Screen & System Audio Recording* (*System Audio Recording Only*) and press Start again.
 
 The SHA-256 of every file is in `SHA256SUMS.txt`. Settings live in the app data folder and transcripts in
-`Documents/Live Captions`; both stay when you uninstall.
+`Documents/Earshot`; both stay when you uninstall.
 
 ### From source
 
 ```powershell
-git clone https://github.com/cosm1cus/live-captions.git
-cd live-captions
+git clone https://github.com/cosm1cus/earshot.git
+cd earshot
 powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1   # Windows → dist-installers\
 ```
 
@@ -109,7 +109,7 @@ Hover over the overlay to show its toolbar (it stays visible while captions are 
 | Start / Stop | start or stop; **LIVE** with a level meter shows while it listens |
 | ✨ Ask AI | suggest what to say next |
 | 👥 | label speakers by voice |
-| 📄 | save the transcript to `Documents/Live Captions` (on by default) |
+| 📄 | save the transcript to `Documents/Earshot` (on by default) |
 | ⌫ | clear the captions |
 | ☰ | text size, background transparency (down to none), number of lines |
 | ⚙ | settings: AI assistant, scenarios, speech language, screen-sharing protection |
@@ -132,13 +132,13 @@ Drag the overlay by its background or ⠿, resize it by the edges; the position 
 1. ⚙ → **AI assistant** → pick a provider and paste your API key → *Save key* (*Test* checks it for free).
    For OpenAI and Gemini, type the model name; for an OpenAI-compatible service, also its base URL.
 2. **Scenarios** → *New*: the goal of the call, who you are, key facts, how to answer, what to avoid →
-   *Use for answers*. Scenarios are plain `.md` files in `Documents/Live Captions/Scenarios`.
+   *Use for answers*. Scenarios are plain `.md` files in `Documents/Earshot/Scenarios`.
 3. During the call press **✨ Ask AI** or `Ctrl+Shift+J`. The suggestion streams into its own card.
 
 Each request carries only the last few minutes of the conversation, the scenario is cached, and answers are short.
 Claude models: Opus 5.5 (best answers), Sonnet 5.5, Haiku 5.5 (fastest and cheapest).
 *Screen context* adds a screenshot of the screen under the cursor: off, only when you ask (default), or always.
-Live Captions' own windows are never in it.
+Earshot's own windows are never in it.
 
 ## Quality
 
@@ -157,7 +157,7 @@ How to reproduce: [scripts/eval/README.md](scripts/eval/README.md). Details and 
 ## Your data
 
 Speech recognition and speaker labels run on your computer; audio is never sent anywhere.
-Transcripts are plain `.txt` files in `Documents/Live Captions` (turn 📄 off to keep none).
+Transcripts are plain `.txt` files in `Documents/Earshot` (turn 📄 off to keep none).
 Only an AI suggestion goes online: when you ask (or in automatic mode), the recent transcript, the active scenario
 and, if enabled, one screenshot go to the provider you chose. API keys are stored in Windows Credential Manager or
 the macOS Keychain. Logs: `%LOCALAPPDATA%\com.livecaptions.desktop\logs` or `~/Library/Logs/com.livecaptions.desktop`.
@@ -196,7 +196,7 @@ scripts\build-fast.ps1 -Run           # optimized build without LTO: seconds aft
 scripts\docs\screenshots.ps1          # re-render the README images (with npm run dev running)
 ```
 
-`LIVE_CAPTIONS_AUTOSTART=1` starts captions on launch; `LIVE_CAPTIONS_MODEL_DIR` points at a models folder.
+`EARSHOT_AUTOSTART=1` starts captions on launch; `EARSHOT_MODEL_DIR` points at a models folder.
 A CUDA build (Windows + NVIDIA) is experimental and parked: see [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## License
