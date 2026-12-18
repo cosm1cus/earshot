@@ -10,12 +10,14 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0.0-8b5cf6" alt="Version 1.0.0">
+  <a href="https://github.com/cosm1cus/live-captions/actions/workflows/ci.yml"><img src="https://github.com/cosm1cus/live-captions/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/cosm1cus/live-captions/releases/latest"><img src="https://img.shields.io/github/v/release/cosm1cus/live-captions?color=8b5cf6" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8b5cf6" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-27272a?logo=windows&logoColor=white" alt="Windows 10 / 11 x64">
   <img src="https://img.shields.io/badge/macOS-14.2%2B%20Apple%20Silicon-27272a?logo=apple&logoColor=white" alt="macOS 14.2+ Apple Silicon">
   <img src="https://img.shields.io/badge/Rust-2024-27272a?logo=rust&logoColor=white" alt="Rust 2024">
   <img src="https://img.shields.io/badge/Tauri-2-27272a?logo=tauri&logoColor=white" alt="Tauri 2">
-  <img src="https://img.shields.io/badge/speech-on%20device-27272a" alt="Speech recognition on device">
+  <a href="https://ko-fi.com/cosm1cus"><img src="https://img.shields.io/badge/Ko--fi-support-7c3aed?logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
 
 <p align="center">
@@ -70,24 +72,32 @@
 
 ## Install
 
-### Windows 10 / 11
-Run `Live Captions_1.0.0_x64-setup.exe`. It installs for the current user (no admin rights) and has the English
-and speaker models inside. To build the installer yourself:
+From the [latest release](https://github.com/cosm1cus/live-captions/releases/latest):
+
+- **Windows 10 / 11:** `Live.Captions_<version>_x64-setup.exe`. It installs for the current user (no admin rights)
+  and has the English and speaker models inside. The installer isn't code-signed yet, so SmartScreen may warn
+  the first time: *More info → Run anyway*.
+- **macOS 14.2+ (Apple Silicon):** `Live.Captions_<version>_aarch64.dmg`, drag the app to Applications. It isn't
+  notarized yet, so open it the first time with right-click → *Open* (or allow it in *System Settings → Privacy & Security*).
+  macOS then asks for the **microphone**. For **system audio**, turn on Live Captions in
+  *System Settings → Privacy & Security → Screen & System Audio Recording* (*System Audio Recording Only*) and press Start again.
+
+The SHA-256 of every file is in `SHA256SUMS.txt`. Settings live in the app data folder and transcripts in
+`Documents/Live Captions`; both stay when you uninstall.
+
+### From source
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1   # → dist-installers\
+git clone https://github.com/cosm1cus/live-captions.git
+cd live-captions
+powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1   # Windows → dist-installers\
 ```
-
-### macOS 14.2+ (Apple Silicon)
-Build it on the Mac with one command. It installs Rust and Node if they are missing and downloads the models:
 
 ```bash
-bash scripts/build-mac.sh --install
+bash scripts/build-mac.sh --install   # macOS: installs Rust and Node if missing, downloads the models
 ```
 
-The result is `/Applications/Live Captions.app` plus a `.dmg` in `dist-installers/` (step by step: [docs/MAC.md](docs/MAC.md)).
-On first use macOS asks for the **microphone**. For **system audio**, turn on Live Captions in
-*System Settings → Privacy & Security → Screen & System Audio Recording* (*System Audio Recording Only*) and press Start again.
+Step by step for the Mac: [docs/MAC.md](docs/MAC.md).
 
 ## Use
 
@@ -188,6 +198,11 @@ scripts\docs\screenshots.ps1          # re-render the README images (with npm ru
 
 `LIVE_CAPTIONS_AUTOSTART=1` starts captions on launch; `LIVE_CAPTIONS_MODEL_DIR` points at a models folder.
 A CUDA build (Windows + NVIDIA) is experimental and parked: see [docs/PROGRESS.md](docs/PROGRESS.md).
+
+## License
+
+[MIT](LICENSE). The speech models keep their own licenses (NVIDIA Open Model License, CC BY 4.0, Apache 2.0, MIT):
+see [MODEL-LICENSES.md](MODEL-LICENSES.md). Each release also carries `THIRD-PARTY-NOTICES.html` for the Rust crates.
 
 ## Credits
 

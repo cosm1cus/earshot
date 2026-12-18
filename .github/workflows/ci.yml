@@ -1,0 +1,52 @@
+name: CI
+
+# Lint, test and compile on Windows and macOS (Apple Silicon).
+# While the repository is private this runs only when started by hand (Actions → CI → Run workflow),
+# so it doesn't use up private Actions minutes; once the repository is public it runs on every push.
+on:
+  push:
+    branches: [dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Type-check and build the UI
+        run: npm run build
+
+      # The bundled models are tauri resources, so the Rust build needs them on disk.
+      - uses: actions/cache@v6
+        with:
+          path: models
+          key: models-${{ hashFiles('scripts/download-models.sh') }}
+      - run: bash scripts/download-models.sh
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Clippy
+        working-directory: src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        working-directory: src-tauri
+        run: cargo test --locked

@@ -82,7 +82,9 @@
       "../models/nemotron-streaming-en-0.6b-560ms/decoder.int8.onnx": "models/nemotron-streaming-en-0.6b-560ms/decoder.int8.onnx",
       "../models/nemotron-streaming-en-0.6b-560ms/joiner.int8.onnx": "models/nemotron-streaming-en-0.6b-560ms/joiner.int8.onnx",
       "../models/nemotron-streaming-en-0.6b-560ms/tokens.txt": "models/nemotron-streaming-en-0.6b-560ms/tokens.txt",
-      "../models/speaker/nemo_en_titanet_small.onnx": "models/speaker/nemo_en_titanet_small.onnx"
+      "../models/speaker/nemo_en_titanet_small.onnx": "models/speaker/nemo_en_titanet_small.onnx",
+      "../LICENSE": "LICENSE.txt",
+      "../MODEL-LICENSES.md": "MODEL-LICENSES.md"
     },
     "windows": {
       "nsis": {

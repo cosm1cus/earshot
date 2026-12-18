@@ -1,0 +1,51 @@
+name: Bug report
+description: Something doesn't work, or captions come out wrong.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+      placeholder: |
+        Started captions on System during a Teams call. The overlay shows LIVE, but no text appears.
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Audio source
+      options:
+        - System
+        - Mic
+        - Both
+  - type: dropdown
+    id: language
+    attributes:
+      label: Speech language
+      options:
+        - English
+        - Ukrainian + 24 languages
+  - type: input
+    id: version
+    attributes:
+      label: Live Captions version
+      description: In the name of the installer or dmg you downloaded.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and computer
+      placeholder: Windows 11 24H2, i5-12400F / macOS 15.2, MacBook Air M4
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Paste the relevant part of the log: Windows `%LOCALAPPDATA%\com.livecaptions.desktop\logs`,
+        macOS `~/Library/Logs/com.livecaptions.desktop`. Check it doesn't contain anything you'd rather keep private.
+      render: text

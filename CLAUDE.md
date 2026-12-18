@@ -50,5 +50,13 @@ The AI path was never run against the real API (no key on the build machine) —
   `LIVE_CAPTIONS_MODEL_DIR` points at a models folder.
 - Don't synthesize keystrokes to test hotkeys while the user is at the computer.
 
+## Releases and going public
+- The repo is private but ready to publish: MIT `LICENSE`, `MODEL-LICENSES.md` (bundled into the app), `CHANGELOG.md`,
+  issue templates, `.github/workflows/ci.yml` (clippy `-D warnings` + tests on Windows and macOS; runs only by hand
+  while the repo is private) and `release.yml` (tag `vX.Y.Z` = `tauri.conf.json` version → NSIS + dmg + checksums
+  + THIRD-PARTY-NOTICES.html on a GitHub release).
+- Commit with the GitHub noreply address (set in this repo's git config). Before flipping to public: decide whether
+  `CLAUDE.md` stays, and rewrite old commits that carry a personal email.
+
 ## Parked
 GPU path (Parakeet Unified fp16 via CUDA, Windows only) — see `docs/PROGRESS.md`, "Перевірка GPU".
