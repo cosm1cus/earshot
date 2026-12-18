@@ -1,6 +1,6 @@
 [package]
 name = "earshot"
-version = "1.0.0"
+version = "1.0.1"
 description = "Live captions overlay with speaker labels and AI reply suggestions"
 authors = ["cosm1cus"]
 license = "MIT"

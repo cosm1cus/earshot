@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.1
 
 - macOS: the microphone works. The app is signed with the hardened runtime, which blocked the
   microphone without a permission prompt; it now has the audio-input entitlement. The overlay
