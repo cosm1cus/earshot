@@ -96,6 +96,8 @@ function renderConfig() {
     .forEach((b) => b.setAttribute("aria-checked", String(b.dataset.length === config.length)));
   $<HTMLSelectElement>("language").value = config.language;
   $<HTMLInputElement>("hide-capture").checked = config.hide_from_capture;
+  const terms = $<HTMLTextAreaElement>("terms");
+  if (document.activeElement !== terms) terms.value = config.term_fixes;
   renderScenarioList();
 }
 
@@ -306,6 +308,9 @@ window.addEventListener("DOMContentLoaded", async () => {
   );
   $<HTMLInputElement>("hide-capture").addEventListener("change", (e) =>
     saveConfig({ hide_from_capture: (e.target as HTMLInputElement).checked }),
+  );
+  $<HTMLTextAreaElement>("terms").addEventListener("change", (e) =>
+    saveConfig({ term_fixes: (e.target as HTMLTextAreaElement).value }),
   );
 
   // Provider and endpoints

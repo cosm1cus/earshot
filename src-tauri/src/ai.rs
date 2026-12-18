@@ -96,6 +96,8 @@ pub struct Config {
     pub hide_from_capture: bool,
     /// Speech recognition language: "en" (streaming English) | "multi" (Ukrainian and other languages).
     pub speech_language: String,
+    /// Term dictionary applied to captions, one `variants → term` rule per line (see `text::Terms`).
+    pub term_fixes: String,
 }
 
 impl Default for Config {
@@ -114,6 +116,7 @@ impl Default for Config {
             screenshot: Screenshot::Manual,
             hide_from_capture: true,
             speech_language: "en".into(),
+            term_fixes: String::new(),
         }
     }
 }

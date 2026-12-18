@@ -28,10 +28,7 @@ impl Transcript {
             path,
             file: BufWriter::new(file),
         };
-        t.write_raw(&format!(
-            "Earshot — {}\n\n",
-            now.format("%Y-%m-%d %H:%M")
-        ));
+        t.write_raw(&format!("Earshot — {}\n\n", now.format("%Y-%m-%d %H:%M")));
         Ok(t)
     }
 

@@ -30,6 +30,7 @@
   capitals, on the CPU, about 5× faster than real time. No audio leaves the computer.
 - **Ukrainian and 24 more languages.** Switch to NVIDIA Parakeet TDT v3 in Settings (a one-time 673 MB
   download). It detects the language by itself, even when people switch mid-call.
+- **Your terms.** Names and jargon the model mishears get fixed as you go (`клод*, клот → Claude`).
 - **Who said what.** Voices are told apart as you go and lines are labelled `Speaker 1`, `Speaker 2`…
   With *Both* sources, your microphone is labelled `You`.
 - **AI reply suggestions** from Anthropic Claude, OpenAI or any OpenAI-compatible endpoint (Azure, OpenRouter,

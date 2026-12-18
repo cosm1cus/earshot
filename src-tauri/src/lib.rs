@@ -6,6 +6,7 @@ mod models;
 mod scenarios;
 mod screen;
 pub mod speakers;
+pub mod text;
 mod transcript;
 
 use std::path::PathBuf;
@@ -328,6 +329,13 @@ fn stop_all(state: &AppState) {
     *state.transcript.lock().unwrap() = None;
 }
 
+/// 6 s of digital silence from the microphone (level ticks are 100 ms apart).
+const MIC_SILENT_TICKS: u32 = 60;
+#[cfg(target_os = "macos")]
+const MIC_SILENT_NOTICE: &str = "The microphone gives no sound. Allow Earshot in System Settings → Privacy & Security → Microphone, then restart it.";
+#[cfg(not(target_os = "macos"))]
+const MIC_SILENT_NOTICE: &str = "The microphone gives no sound. Check that it isn't muted and that apps may use it (Settings → Privacy & security → Microphone).";
+
 struct PipelineOptions {
     source: Source,
     /// Fixed label for every line (e.g. "You" for the mic when both sources run).
@@ -359,9 +367,24 @@ fn start_pipeline(
     let level_app = app.clone();
     let level_stop = stop.clone();
     std::thread::spawn(move || {
+        // A microphone that delivers exact zeros is blocked (macOS privacy settings)
+        // or muted, never just quiet: say so once instead of showing no captions.
+        let mut silent_ticks = 0u32;
         while !level_stop.load(Ordering::Relaxed) {
             std::thread::sleep(std::time::Duration::from_millis(100));
             let peak = f32::from_bits(level.swap(0, Ordering::Relaxed)).min(1.0);
+            if source == Source::Mic && silent_ticks != u32::MAX {
+                silent_ticks = if peak == 0.0 {
+                    silent_ticks + 1
+                } else {
+                    u32::MAX
+                };
+                if silent_ticks == MIC_SILENT_TICKS {
+                    silent_ticks = u32::MAX;
+                    log::warn!("microphone delivers only silence");
+                    let _ = level_app.emit("notice", MIC_SILENT_NOTICE.to_string());
+                }
+            }
             let _ = level_app.emit(
                 "level",
                 LevelEvent {
@@ -382,13 +405,19 @@ fn start_pipeline(
             transcript,
         } = opts;
 
+        // Hesitations and `<unk>` out, the user's terms in.
+        let polish = |text: &str| {
+            let text = text::clean(text)?;
+            let terms = text::Terms::parse(&app.state::<ai::Ai>().config().term_fixes);
+            Some(terms.apply(&text))
+        };
         asr::run_engine(&recognizer, rx, &thread_stop, |c| {
             if !c.is_final {
                 let _ = app.emit(
                     "caption",
                     CaptionEvent {
                         source,
-                        text: c.text,
+                        text: polish(&c.text).unwrap_or_default(),
                         is_final: false,
                         speaker: None,
                     },
@@ -406,6 +435,7 @@ fn start_pipeline(
                 (None, None) => vec![(c.text, None)],
             };
             for (text, speaker) in parts {
+                let Some(text) = polish(&text) else { continue };
                 if let Some(t) = &transcript {
                     t.lock().unwrap().append(speaker.as_deref(), &text);
                 }

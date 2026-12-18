@@ -410,6 +410,50 @@ const PRE_ROLL_SECS: f32 = 0.35;
 const SEGMENT_PAD_SECS: f32 = 0.25;
 const VAD_WINDOW: usize = 512;
 
+/// A pause cuts speech into VAD phrases, often mid-sentence. A finished phrase is
+/// held back for a moment and, if the same voice goes on, decoded again together
+/// with what follows: whole sentences read better and give the model enough context
+/// to stay in one language. The model ends almost every phrase with a period, so a
+/// period alone doesn't mean the sentence is over. Longest pause that a finished
+/// sentence is still joined across:
+const JOIN_GAP_SECS: f32 = 1.5;
+/// ... and after an unfinished one (no final punctuation, or only a few words).
+const JOIN_GAP_OPEN_SECS: f32 = 3.0;
+/// Longest line that joining builds.
+const JOIN_MAX_SECS: f32 = 16.0;
+const JOIN_MAX_OPEN_SECS: f32 = 24.0;
+
+/// A decoded phrase and the span of stream audio it covers.
+struct Phrase {
+    start: f32,
+    end: f32,
+    caption: Caption,
+}
+
+impl Phrase {
+    /// Whether the text reads as cut off.
+    fn is_open(&self) -> bool {
+        let text = self.caption.text.trim_end();
+        text.split_whitespace().count() < 4 || !text.ends_with(['.', '?', '!', '…'])
+    }
+
+    fn join_gap(&self) -> f32 {
+        if self.is_open() {
+            JOIN_GAP_OPEN_SECS
+        } else {
+            JOIN_GAP_SECS
+        }
+    }
+
+    fn join_max(&self) -> f32 {
+        if self.is_open() {
+            JOIN_MAX_OPEN_SECS
+        } else {
+            JOIN_MAX_SECS
+        }
+    }
+}
+
 /// Automatic gain: brings quiet speakers up to a level the VAD and model
 /// handle well, without boosting silence or loud audio.
 struct Agc {
@@ -451,6 +495,29 @@ impl OfflineEngine {
         stream.accept_waveform(ASR_SAMPLE_RATE as i32, samples);
         self.recognizer.decode(&stream);
         stream.get_result()
+    }
+
+    /// Decodes stream audio from `start` to `end` seconds into a finished line.
+    fn decode_phrase(&self, history: &mut AudioHistory, start: f32, end: f32) -> Option<Phrase> {
+        let start = start.max(history.start_secs());
+        let audio = history.slice(start, end);
+        let r = self.decode(&audio)?;
+        let text = r.text.trim().to_string();
+        if text.is_empty() {
+            return None;
+        }
+        Some(Phrase {
+            start,
+            end,
+            caption: Caption {
+                text,
+                is_final: true,
+                end_secs: start + audio.len() as f32 / ASR_SAMPLE_RATE as f32,
+                token_times: r.timestamps.unwrap_or_default(),
+                tokens: r.tokens,
+                audio,
+            },
+        })
     }
 }
 
@@ -495,6 +562,8 @@ pub fn run_offline(
     let mut last_partial_at = 0.0f32;
     let mut last_partial = String::new();
     let mut agc = Agc { level: 0.0 };
+    // The last finished phrase, kept back in case the speaker continues it.
+    let mut held: Option<Phrase> = None;
 
     while !stop.load(Ordering::Relaxed) {
         let mut samples = match rx.recv_timeout(SILENCE_FILL_AFTER) {
@@ -541,24 +610,46 @@ pub fn run_offline(
             vad.pop();
             // The VAD can clip a short first syllable ("У …"); decode a little
             // audio before the segment too.
-            let start = (seg_start - SEGMENT_PAD_SECS).max(history.start_secs());
-            let audio = history.slice(start, seg_end);
-            if let Some(r) = engine.decode(&audio) {
-                let text = r.text.trim().to_string();
-                if !text.is_empty() {
+            let start = seg_start - SEGMENT_PAD_SECS;
+            let mut phrase = None;
+            if let Some(h) = held.take() {
+                if seg_start - h.end <= h.join_gap() && seg_end - h.start <= h.join_max() {
+                    phrase = engine.decode_phrase(&mut history, h.start, seg_end);
+                }
+                if phrase.is_none() {
+                    emit(h.caption);
+                }
+            }
+            let phrase = phrase.or_else(|| engine.decode_phrase(&mut history, start, seg_end));
+            if let Some(p) = phrase {
+                if p.end - p.start >= p.join_max() {
+                    emit(p.caption);
+                } else {
+                    // Show it in full right away; it becomes final once nothing follows.
                     emit(Caption {
-                        text,
-                        is_final: true,
-                        end_secs: start + audio.len() as f32 / ASR_SAMPLE_RATE as f32,
-                        token_times: r.timestamps.unwrap_or_default(),
-                        tokens: r.tokens,
-                        audio,
+                        text: p.caption.text.clone(),
+                        is_final: false,
+                        audio: Vec::new(),
+                        end_secs: now,
+                        tokens: Vec::new(),
+                        token_times: Vec::new(),
                     });
+                    held = Some(p);
                 }
             }
             speech_start = None;
-            if !last_partial.is_empty() {
-                last_partial.clear();
+            last_partial.clear();
+        }
+
+        // Nothing followed the held phrase in time: it is finished.
+        if let Some(h) = &held {
+            let deadline = h.end + h.join_gap();
+            let late = match speech_start {
+                Some(s) => s + PRE_ROLL_SECS > deadline,
+                None => now > deadline + 0.2,
+            };
+            if late {
+                emit(held.take().unwrap().caption);
             }
         }
 
@@ -570,7 +661,11 @@ pub fn run_offline(
                 last_partial_at = now;
                 let audio = history.slice(start, now);
                 if let Some(r) = engine.decode(&audio) {
-                    let text = r.text.trim().to_string();
+                    let mut text = r.text.trim().to_string();
+                    // Keep the held phrase on screen in front of its continuation.
+                    if let Some(h) = &held {
+                        text = format!("{} {text}", h.caption.text);
+                    }
                     if text != last_partial {
                         last_partial = text.clone();
                         emit(Caption {
@@ -584,9 +679,10 @@ pub fn run_offline(
                     }
                 }
             }
-        } else if speech_start.is_some() && vad.is_empty() {
-            // Speech ended but the VAD hasn't produced the segment yet: keep the live text.
         }
+    }
+    if let Some(h) = held {
+        emit(h.caption);
     }
 }
 

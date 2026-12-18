@@ -199,8 +199,10 @@ function onCaption(c: CaptionEvent) {
     partials.delete(c.source);
     finals.push({ speaker: c.speaker, text: c.text, at: performance.now() });
     while (finals.length > 50) finals.shift();
-  } else {
+  } else if (c.text) {
     partials.set(c.source, c.text);
+  } else {
+    partials.delete(c.source);
   }
   render();
 }
@@ -319,7 +321,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   await api.on<LevelEvent>("level", onLevel);
   await api.on<boolean>("click-through", onClickThrough);
   await api.on<null>("toggle-capture", () => void toggle());
-  await api.on<string>("notice", (msg) => toast(msg));
+  // Short notices (device switches) flash by; warnings stay long enough to read.
+  await api.on<string>("notice", (msg) => (msg.length > 60 ? toast(msg, "error", 10000) : toast(msg)));
   await api.on<null>("panic", () => {
     running = false;
     finals.length = 0;

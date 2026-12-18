@@ -48,6 +48,8 @@ export interface AiConfig {
   language: "auto" | "en" | "uk";
   scenario: string | null;
   hide_from_capture: boolean;
+  /** Term dictionary for captions: `variants → term` per line. */
+  term_fixes: string;
 }
 
 export interface KeyStatus {
@@ -199,6 +201,7 @@ function demoApi(): Api {
     language: "auto",
     scenario: "Sales call",
     hide_from_capture: true,
+    term_fixes: "",
   };
   const keys: Record<Provider, KeyStatus> = {
     anthropic: { present: false, hint: null },
