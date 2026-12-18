@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -96,7 +96,13 @@ pub fn ensure(dir: &Path) -> Result<()> {
 pub fn sanitize(name: &str) -> Result<String> {
     let cleaned: String = name
         .chars()
-        .map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { ' ' } else { c })
+        .map(|c| {
+            if "<>:\"/\\|?*".contains(c) || c.is_control() {
+                ' '
+            } else {
+                c
+            }
+        })
         .collect();
     let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     let cleaned = cleaned.trim_matches('.').trim().to_string();
@@ -114,7 +120,11 @@ pub fn list(dir: &Path) -> Result<Vec<ScenarioInfo>> {
     ensure(dir)?;
     let mut out: Vec<ScenarioInfo> = std::fs::read_dir(dir)?
         .filter_map(|e| e.ok())
-        .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("md")))
+        .filter(|e| {
+            e.path()
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("md"))
+        })
         .filter_map(|e| {
             let meta = e.metadata().ok()?;
             Some(ScenarioInfo {

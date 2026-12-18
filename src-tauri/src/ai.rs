@@ -14,13 +14,13 @@
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager};
 
 const ANTHROPIC_URL: &str = "https://api.anthropic.com/v1";
@@ -236,7 +236,11 @@ impl Ai {
             config_path,
             scenarios_dir,
             config: Mutex::new(config),
-            keys: Mutex::new([load(Provider::Anthropic), load(Provider::Openai), load(Provider::Gemini)]),
+            keys: Mutex::new([
+                load(Provider::Anthropic),
+                load(Provider::Openai),
+                load(Provider::Gemini),
+            ]),
             lines: Mutex::new(VecDeque::new()),
             busy: AtomicBool::new(false),
             cancel: AtomicBool::new(false),
@@ -255,8 +259,16 @@ impl Ai {
     }
 
     pub fn set_config(&self, mut config: Config) -> Result<()> {
-        config.openai_base_url = config.openai_base_url.trim().trim_end_matches('/').to_string();
-        config.gemini_base_url = config.gemini_base_url.trim().trim_end_matches('/').to_string();
+        config.openai_base_url = config
+            .openai_base_url
+            .trim()
+            .trim_end_matches('/')
+            .to_string();
+        config.gemini_base_url = config
+            .gemini_base_url
+            .trim()
+            .trim_end_matches('/')
+            .to_string();
         if config.openai_base_url.is_empty() {
             config.openai_base_url = OPENAI_URL.into();
         }
@@ -294,7 +306,8 @@ impl Ai {
     /// A local OpenAI-compatible server (Ollama, LM Studio…) may need no key.
     fn has_credentials(&self, config: &Config) -> bool {
         self.key(config.provider).is_some()
-            || (config.provider == Provider::Openai && !config.openai_base_url.starts_with(OPENAI_URL))
+            || (config.provider == Provider::Openai
+                && !config.openai_base_url.starts_with(OPENAI_URL))
     }
 
     pub fn key_status(&self, p: Provider) -> KeyStatus {
@@ -302,7 +315,14 @@ impl Ai {
         KeyStatus {
             present: key.is_some(),
             hint: key.map(|k| {
-                let tail: String = k.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+                let tail: String = k
+                    .chars()
+                    .rev()
+                    .take(4)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
                 format!("{}…{tail}", k.chars().take(6).collect::<String>())
             }),
         }
@@ -339,7 +359,10 @@ impl Ai {
             Provider::Anthropic => self
                 .http
                 .get(format!("{ANTHROPIC_URL}/models"))
-                .header("x-api-key", key.clone().ok_or_else(|| anyhow!("No API key saved"))?)
+                .header(
+                    "x-api-key",
+                    key.clone().ok_or_else(|| anyhow!("No API key saved"))?,
+                )
                 .header("anthropic-version", ANTHROPIC_VERSION),
             Provider::Openai => {
                 let mut r = self.http.get(format!("{}/models", config.openai_base_url));
@@ -351,14 +374,21 @@ impl Ai {
             Provider::Gemini => self
                 .http
                 .get(format!("{}/models", config.gemini_base_url))
-                .header("x-goog-api-key", key.clone().ok_or_else(|| anyhow!("No API key saved"))?),
+                .header(
+                    "x-goog-api-key",
+                    key.clone().ok_or_else(|| anyhow!("No API key saved"))?,
+                ),
         };
         let resp = request.send().context("cannot reach the API")?;
         if resp.status().is_success() {
             Ok(())
         } else {
             let status = resp.status().as_u16();
-            Err(anyhow!(api_error(p, status, &resp.text().unwrap_or_default())))
+            Err(anyhow!(api_error(
+                p,
+                status,
+                &resp.text().unwrap_or_default()
+            )))
         }
     }
 
@@ -444,11 +474,17 @@ impl Ai {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         std::thread::spawn(move || {
             let ai = app.state::<Ai>();
-            if let Err(e) = ai.run(&app, id, question) {
-                if !ai.cancel.load(Ordering::SeqCst) {
-                    log::warn!("AI request failed: {e:#}");
-                    let _ = app.emit("ai", AiEvent::Error { id, message: format!("{e:#}") });
-                }
+            if let Err(e) = ai.run(&app, id, question)
+                && !ai.cancel.load(Ordering::SeqCst)
+            {
+                log::warn!("AI request failed: {e:#}");
+                let _ = app.emit(
+                    "ai",
+                    AiEvent::Error {
+                        id,
+                        message: format!("{e:#}"),
+                    },
+                );
             }
             ai.busy.store(false, Ordering::SeqCst);
         });
@@ -543,10 +579,16 @@ code, slide or document shown on screen); otherwise ignore it.",
                 "Someone just asked: \"{q}\"\nSuggest what I should answer. If this question is not \
 addressed to me, or there is nothing useful to add, reply with exactly SKIP."
             ),
-            None => "Suggest what I should say next, given where the conversation is now.".to_string(),
+            None => {
+                "Suggest what I should say next, given where the conversation is now.".to_string()
+            }
         };
         let transcript = self.context();
-        let transcript = if transcript.is_empty() { "(nothing said yet)".to_string() } else { transcript };
+        let transcript = if transcript.is_empty() {
+            "(nothing said yet)".to_string()
+        } else {
+            transcript
+        };
         let prompt = Prompt {
             system,
             user: format!("<transcript>\n{transcript}\n</transcript>\n\n{instruction}"),
@@ -581,7 +623,13 @@ addressed to me, or there is nothing useful to add, reply with exactly SKIP."
                 return false;
             }
             if started {
-                let _ = app.emit("ai", AiEvent::Delta { id, text: text.to_string() });
+                let _ = app.emit(
+                    "ai",
+                    AiEvent::Delta {
+                        id,
+                        text: text.to_string(),
+                    },
+                );
                 return true;
             }
             held.push_str(text);
@@ -589,7 +637,13 @@ addressed to me, or there is nothing useful to add, reply with exactly SKIP."
             if trimmed.len() >= 5 || !"SKIP".starts_with(trimmed) {
                 announce(app);
                 started = true;
-                let _ = app.emit("ai", AiEvent::Delta { id, text: std::mem::take(&mut held) });
+                let _ = app.emit(
+                    "ai",
+                    AiEvent::Delta {
+                        id,
+                        text: std::mem::take(&mut held),
+                    },
+                );
             }
             true
         };
@@ -641,19 +695,37 @@ addressed to me, or there is nothing useful to add, reply with exactly SKIP."
             prompt.image_jpeg_b64.is_some()
         );
         if counts.refused && started {
-            let _ = app.emit("ai", AiEvent::Error { id, message: "The model declined to answer this one.".into() });
+            let _ = app.emit(
+                "ai",
+                AiEvent::Error {
+                    id,
+                    message: "The model declined to answer this one.".into(),
+                },
+            );
         }
         if started {
-            let _ = app.emit("ai", AiEvent::Done { id, usage: total, cost_usd: cost });
+            let _ = app.emit(
+                "ai",
+                AiEvent::Done {
+                    id,
+                    usage: total,
+                    cost_usd: cost,
+                },
+            );
         }
         Ok(())
     }
 
     /// Reads `data:` lines of a server-sent-event stream; `handle` returns false to stop.
-    fn read_sse(resp: reqwest::blocking::Response, mut handle: impl FnMut(&str) -> Result<bool>) -> Result<()> {
+    fn read_sse(
+        resp: reqwest::blocking::Response,
+        mut handle: impl FnMut(&str) -> Result<bool>,
+    ) -> Result<()> {
         for line in BufReader::new(resp).lines() {
             let line = line.context("connection dropped")?;
-            let Some(data) = line.strip_prefix("data:") else { continue };
+            let Some(data) = line.strip_prefix("data:") else {
+                continue;
+            };
             if !handle(data.trim_start())? {
                 break;
             }
@@ -661,17 +733,31 @@ addressed to me, or there is nothing useful to add, reply with exactly SKIP."
         Ok(())
     }
 
-    fn check(provider: Provider, resp: reqwest::blocking::Response) -> Result<reqwest::blocking::Response> {
+    fn check(
+        provider: Provider,
+        resp: reqwest::blocking::Response,
+    ) -> Result<reqwest::blocking::Response> {
         if resp.status().is_success() {
             Ok(resp)
         } else {
             let status = resp.status().as_u16();
-            Err(anyhow!(api_error(provider, status, &resp.text().unwrap_or_default())))
+            Err(anyhow!(api_error(
+                provider,
+                status,
+                &resp.text().unwrap_or_default()
+            )))
         }
     }
 
-    fn stream_anthropic(&self, config: &Config, p: &Prompt, on_text: &mut dyn FnMut(&str) -> bool) -> Result<Counts> {
-        let key = self.key(Provider::Anthropic).ok_or_else(|| anyhow!("No API key saved"))?;
+    fn stream_anthropic(
+        &self,
+        config: &Config,
+        p: &Prompt,
+        on_text: &mut dyn FnMut(&str) -> bool,
+    ) -> Result<Counts> {
+        let key = self
+            .key(Provider::Anthropic)
+            .ok_or_else(|| anyhow!("No API key saved"))?;
         let mut content = Vec::new();
         if let Some(img) = &p.image_jpeg_b64 {
             content.push(json!({ "type": "image", "source": { "type": "base64", "media_type": "image/jpeg", "data": img } }));
@@ -697,11 +783,19 @@ addressed to me, or there is nothing useful to add, reply with exactly SKIP."
             body["fallbacks"] = json!("default");
             request = request.header("anthropic-beta", FALLBACK_BETA);
         }
-        let resp = Self::check(Provider::Anthropic, request.json(&body).send().context("cannot reach api.anthropic.com")?)?;
+        let resp = Self::check(
+            Provider::Anthropic,
+            request
+                .json(&body)
+                .send()
+                .context("cannot reach api.anthropic.com")?,
+        )?;
 
         let mut counts = Counts::default();
         Self::read_sse(resp, |data| {
-            let Ok(event) = serde_json::from_str::<Value>(data) else { return Ok(true) };
+            let Ok(event) = serde_json::from_str::<Value>(data) else {
+                return Ok(true);
+            };
             match event["type"].as_str() {
                 Some("message_start") => {
                     let u = &event["message"]["usage"];
@@ -719,7 +813,12 @@ addressed to me, or there is nothing useful to add, reply with exactly SKIP."
                     counts.refused |= event["delta"]["stop_reason"] == "refusal";
                 }
                 Some("error") => {
-                    return Err(anyhow!(event["error"]["message"].as_str().unwrap_or("stream error").to_string()));
+                    return Err(anyhow!(
+                        event["error"]["message"]
+                            .as_str()
+                            .unwrap_or("stream error")
+                            .to_string()
+                    ));
                 }
                 _ => {}
             }
@@ -728,7 +827,12 @@ addressed to me, or there is nothing useful to add, reply with exactly SKIP."
         Ok(counts)
     }
 
-    fn stream_openai(&self, config: &Config, p: &Prompt, on_text: &mut dyn FnMut(&str) -> bool) -> Result<Counts> {
+    fn stream_openai(
+        &self,
+        config: &Config,
+        p: &Prompt,
+        on_text: &mut dyn FnMut(&str) -> bool,
+    ) -> Result<Counts> {
         let official = config.openai_base_url.starts_with(OPENAI_URL);
         let user = match &p.image_jpeg_b64 {
             Some(img) => json!([
@@ -752,18 +856,26 @@ addressed to me, or there is nothing useful to add, reply with exactly SKIP."
         } else {
             body["max_tokens"] = json!(1200);
         }
-        let mut request = self.http.post(format!("{}/chat/completions", config.openai_base_url)).json(&body);
+        let mut request = self
+            .http
+            .post(format!("{}/chat/completions", config.openai_base_url))
+            .json(&body);
         if let Some(key) = self.key(Provider::Openai) {
             request = request.bearer_auth(key);
         }
-        let resp = Self::check(Provider::Openai, request.send().context("cannot reach the OpenAI endpoint")?)?;
+        let resp = Self::check(
+            Provider::Openai,
+            request.send().context("cannot reach the OpenAI endpoint")?,
+        )?;
 
         let mut counts = Counts::default();
         Self::read_sse(resp, |data| {
             if data == "[DONE]" {
                 return Ok(false);
             }
-            let Ok(event) = serde_json::from_str::<Value>(data) else { return Ok(true) };
+            let Ok(event) = serde_json::from_str::<Value>(data) else {
+                return Ok(true);
+            };
             if let Some(msg) = event["error"]["message"].as_str() {
                 return Err(anyhow!(msg.to_string()));
             }
@@ -771,7 +883,9 @@ addressed to me, or there is nothing useful to add, reply with exactly SKIP."
             if u.is_object() {
                 counts.input = u["prompt_tokens"].as_u64().unwrap_or(0);
                 counts.output = u["completion_tokens"].as_u64().unwrap_or(0);
-                counts.cache_read = u["prompt_tokens_details"]["cached_tokens"].as_u64().unwrap_or(0);
+                counts.cache_read = u["prompt_tokens_details"]["cached_tokens"]
+                    .as_u64()
+                    .unwrap_or(0);
                 counts.input = counts.input.saturating_sub(counts.cache_read);
             }
             let choice = &event["choices"][0];
@@ -784,8 +898,15 @@ addressed to me, or there is nothing useful to add, reply with exactly SKIP."
         Ok(counts)
     }
 
-    fn stream_gemini(&self, config: &Config, p: &Prompt, on_text: &mut dyn FnMut(&str) -> bool) -> Result<Counts> {
-        let key = self.key(Provider::Gemini).ok_or_else(|| anyhow!("No API key saved"))?;
+    fn stream_gemini(
+        &self,
+        config: &Config,
+        p: &Prompt,
+        on_text: &mut dyn FnMut(&str) -> bool,
+    ) -> Result<Counts> {
+        let key = self
+            .key(Provider::Gemini)
+            .ok_or_else(|| anyhow!("No API key saved"))?;
         let mut parts = vec![json!({ "text": p.user })];
         if let Some(img) = &p.image_jpeg_b64 {
             parts.push(json!({ "inlineData": { "mimeType": "image/jpeg", "data": img } }));
@@ -798,7 +919,10 @@ addressed to me, or there is nothing useful to add, reply with exactly SKIP."
         let model = config.gemini_model.trim_start_matches("models/");
         let resp = self
             .http
-            .post(format!("{}/models/{model}:streamGenerateContent?alt=sse", config.gemini_base_url))
+            .post(format!(
+                "{}/models/{model}:streamGenerateContent?alt=sse",
+                config.gemini_base_url
+            ))
             .header("x-goog-api-key", key)
             .json(&body)
             .send()
@@ -807,14 +931,19 @@ addressed to me, or there is nothing useful to add, reply with exactly SKIP."
 
         let mut counts = Counts::default();
         Self::read_sse(resp, |data| {
-            let Ok(event) = serde_json::from_str::<Value>(data) else { return Ok(true) };
+            let Ok(event) = serde_json::from_str::<Value>(data) else {
+                return Ok(true);
+            };
             if let Some(msg) = event["error"]["message"].as_str() {
                 return Err(anyhow!(msg.to_string()));
             }
             let u = &event["usageMetadata"];
             if u.is_object() {
                 counts.cache_read = u["cachedContentTokenCount"].as_u64().unwrap_or(0);
-                counts.input = u["promptTokenCount"].as_u64().unwrap_or(0).saturating_sub(counts.cache_read);
+                counts.input = u["promptTokenCount"]
+                    .as_u64()
+                    .unwrap_or(0)
+                    .saturating_sub(counts.cache_read);
                 counts.output = u["candidatesTokenCount"].as_u64().unwrap_or(0)
                     + u["thoughtsTokenCount"].as_u64().unwrap_or(0);
             }
@@ -826,10 +955,10 @@ addressed to me, or there is nothing useful to add, reply with exactly SKIP."
                     if part["thought"] == true {
                         continue;
                     }
-                    if let Some(text) = part["text"].as_str() {
-                        if !on_text(text) {
-                            return Ok(false);
-                        }
+                    if let Some(text) = part["text"].as_str()
+                        && !on_text(text)
+                    {
+                        return Ok(false);
                     }
                 }
             }
@@ -872,12 +1001,47 @@ pub fn looks_like_question(text: &str) -> bool {
     }
     let lower = t.to_lowercase();
     const STARTS: &[&str] = &[
-        "what ", "why ", "how ", "when ", "where ", "who ", "which ", "can you", "could you",
-        "would you", "do you", "did you", "have you", "are you", "is there", "tell me", "tell us",
-        "walk me through", "walk us through", "describe", "explain", "give me an example",
+        "what ",
+        "why ",
+        "how ",
+        "when ",
+        "where ",
+        "who ",
+        "which ",
+        "can you",
+        "could you",
+        "would you",
+        "do you",
+        "did you",
+        "have you",
+        "are you",
+        "is there",
+        "tell me",
+        "tell us",
+        "walk me through",
+        "walk us through",
+        "describe",
+        "explain",
+        "give me an example",
         // Ukrainian
-        "що ", "чому ", "як ", "коли ", "де ", "хто ", "який ", "яка ", "яке ", "які ", "скільки ",
-        "чи ", "розкажіть", "розкажи", "поясніть", "поясни", "опишіть", "наведіть",
+        "що ",
+        "чому ",
+        "як ",
+        "коли ",
+        "де ",
+        "хто ",
+        "який ",
+        "яка ",
+        "яке ",
+        "які ",
+        "скільки ",
+        "чи ",
+        "розкажіть",
+        "розкажи",
+        "поясніть",
+        "поясни",
+        "опишіть",
+        "наведіть",
     ];
     STARTS.iter().any(|s| lower.starts_with(s))
 }
@@ -888,7 +1052,9 @@ mod tests {
 
     #[test]
     fn detects_questions() {
-        assert!(looks_like_question("Can you walk me through your last project?"));
+        assert!(looks_like_question(
+            "Can you walk me through your last project?"
+        ));
         assert!(looks_like_question("Tell me about a time you failed"));
         assert!(looks_like_question("So what would you do differently?"));
         assert!(looks_like_question("Розкажіть про ваш останній проєкт"));
@@ -898,7 +1064,8 @@ mod tests {
 
     #[test]
     fn old_config_files_still_load() {
-        let c: Config = serde_json::from_str(r#"{"model":"claude-haiku-5-5","mode":"auto"}"#).unwrap();
+        let c: Config =
+            serde_json::from_str(r#"{"model":"claude-haiku-5-5","mode":"auto"}"#).unwrap();
         assert_eq!(c.provider, Provider::Anthropic);
         assert_eq!(c.mode, Mode::Auto);
         assert_eq!(c.screenshot, Screenshot::Manual);

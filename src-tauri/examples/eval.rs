@@ -8,8 +8,8 @@
 //!   cargo run --release --example eval -- <in.wav> <out.jsonl> [--threshold 0.5] [--no-speakers]
 
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use live_captions_lib::{asr, speakers};
@@ -54,7 +54,10 @@ fn main() -> anyhow::Result<()> {
     };
     let replaying = args.iter().any(|a| a == "--replay");
     // `--multi <vad.onnx>`: the multilingual offline engine (model dir from --model-dir).
-    let multi_vad = args.iter().position(|a| a == "--multi").map(|i| PathBuf::from(&args[i + 1]));
+    let multi_vad = args
+        .iter()
+        .position(|a| a == "--multi")
+        .map(|i| PathBuf::from(&args[i + 1]));
     let recognizer = if replaying {
         None
     } else if let Some(vad) = &multi_vad {
@@ -97,13 +100,22 @@ fn main() -> anyhow::Result<()> {
             let chunk = (rate / 50) as usize;
             let producer = std::thread::spawn(move || {
                 for c in samples.chunks(chunk) {
-                    if tx.send(asr::AudioChunk { rate, samples: c.to_vec() }).is_err() {
+                    if tx
+                        .send(asr::AudioChunk {
+                            rate,
+                            samples: c.to_vec(),
+                        })
+                        .is_err()
+                    {
                         return;
                     }
                 }
                 // Trailing silence so the last line gets closed.
                 for _ in 0..150 {
-                    let _ = tx.send(asr::AudioChunk { rate, samples: vec![0.0; chunk] });
+                    let _ = tx.send(asr::AudioChunk {
+                        rate,
+                        samples: vec![0.0; chunk],
+                    });
                 }
             });
             let mut lines = Vec::new();
@@ -120,7 +132,9 @@ fn main() -> anyhow::Result<()> {
                     .tokens
                     .iter()
                     .zip(&c.token_times)
-                    .filter(|(tok, _)| tok.starts_with(' ') && tok.trim().chars().any(char::is_alphanumeric))
+                    .filter(|(tok, _)| {
+                        tok.starts_with(' ') && tok.trim().chars().any(char::is_alphanumeric)
+                    })
                     .map(|(_, &t)| line_start + t);
                 for (k, spoken) in word_starts.enumerate() {
                     let shown = partial_history
@@ -144,7 +158,10 @@ fn main() -> anyhow::Result<()> {
         }
     };
     if let Some(path) = flag_path("--dump") {
-        let dump: Vec<String> = asr_lines.iter().map(|l| serde_json::to_string(l).unwrap()).collect();
+        let dump: Vec<String> = asr_lines
+            .iter()
+            .map(|l| serde_json::to_string(l).unwrap())
+            .collect();
         std::fs::write(path, dump.join("\n"))?;
     }
 
@@ -180,7 +197,12 @@ fn main() -> anyhow::Result<()> {
     std::fs::write(output, out)?;
 
     delays.sort_by(f32::total_cmp);
-    let pct = |p: f32| delays.get(((delays.len() as f32 - 1.0) * p) as usize).copied().unwrap_or(0.0);
+    let pct = |p: f32| {
+        delays
+            .get(((delays.len() as f32 - 1.0) * p) as usize)
+            .copied()
+            .unwrap_or(0.0)
+    };
     println!(
         "{{\"audio_secs\":{audio_secs:.1},\"elapsed_secs\":{elapsed:.1},\"rtf\":{:.3},\"speaker_ms_total\":{},\"lines\":{lines},\"delay_p50\":{:.2},\"delay_p90\":{:.2}}}",
         elapsed / audio_secs,

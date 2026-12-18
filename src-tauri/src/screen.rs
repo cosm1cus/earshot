@@ -3,10 +3,10 @@
 
 use std::io::Cursor;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use base64::Engine;
-use image::imageops::FilterType;
 use image::DynamicImage;
+use image::imageops::FilterType;
 
 /// Long edge sent to the model: enough to read on-screen text, ~1.5k tokens.
 const MAX_EDGE: u32 = 1568;

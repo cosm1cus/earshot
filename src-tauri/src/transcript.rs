@@ -28,7 +28,10 @@ impl Transcript {
             path,
             file: BufWriter::new(file),
         };
-        t.write_raw(&format!("Live Captions — {}\n\n", now.format("%Y-%m-%d %H:%M")));
+        t.write_raw(&format!(
+            "Live Captions — {}\n\n",
+            now.format("%Y-%m-%d %H:%M")
+        ));
         Ok(t)
     }
 
@@ -47,7 +50,11 @@ impl Transcript {
 
     fn write_raw(&mut self, s: &str) {
         // Flush every line so nothing is lost if the app is killed.
-        if let Err(e) = self.file.write_all(s.as_bytes()).and_then(|_| self.file.flush()) {
+        if let Err(e) = self
+            .file
+            .write_all(s.as_bytes())
+            .and_then(|_| self.file.flush())
+        {
             eprintln!("transcript write failed: {e}");
         }
     }

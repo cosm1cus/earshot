@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use sherpa_onnx::{SpeakerEmbeddingExtractor, SpeakerEmbeddingExtractorConfig};
 
 const SAMPLE_RATE: i32 = 16_000;
@@ -169,7 +169,11 @@ impl Diarizer {
         for pair in bounds.windows(2) {
             let (a, b) = (pair[0], pair[1]);
             let start = if a == 0 { 0.0 } else { cut_time(&words, a) };
-            let end = if b == words.len() { total } else { cut_time(&words, b) };
+            let end = if b == words.len() {
+                total
+            } else {
+                cut_time(&words, b)
+            };
             let speaker = self.identify(slice_secs(audio, start, end));
             let part: String = words[a..b].iter().map(|w| w.text.as_str()).collect();
             let part = part.trim().to_string();
@@ -207,7 +211,11 @@ impl Diarizer {
         }
         let total = audio.len() as f32 / SAMPLE_RATE as f32;
         let region_start = if lo == 0 { 0.0 } else { cut_time(words, lo) };
-        let region_end = if hi == words.len() { total } else { cut_time(words, hi) };
+        let region_end = if hi == words.len() {
+            total
+        } else {
+            cut_time(words, hi)
+        };
 
         let mut best: Option<(usize, f32)> = None;
         for i in lo + 1..hi {
@@ -235,12 +243,12 @@ impl Diarizer {
                 best = Some((i, sim));
             }
         }
-        if let Some((i, sim)) = best {
-            if sim < threshold {
-                cuts.push(i);
-                self.find_cuts(audio, words, lo, i, threshold, depth + 1, cuts);
-                self.find_cuts(audio, words, i, hi, threshold, depth + 1, cuts);
-            }
+        if let Some((i, sim)) = best
+            && sim < threshold
+        {
+            cuts.push(i);
+            self.find_cuts(audio, words, lo, i, threshold, depth + 1, cuts);
+            self.find_cuts(audio, words, i, hi, threshold, depth + 1, cuts);
         }
     }
 
@@ -265,16 +273,19 @@ impl Diarizer {
             .map(|(i, c)| (i, dot(&c.centroid, &embedding)))
             .max_by(|a, b| a.1.total_cmp(&b.1));
 
-        if let Some((i, score)) = best {
-            if score >= self.opts.match_threshold {
-                self.update(i, &embedding);
-                let confirmed = self.clusters[i].count >= self.opts.confirm_count || !self.opts.confirm_new;
-                if self.clusters[i].label.is_none() && confirmed && self.next_label <= MAX_SPEAKERS {
-                    self.clusters[i].label = Some(self.next_label);
-                    self.next_label += 1;
-                }
-                return self.clusters[i].label.or_else(|| self.closest_label(&embedding));
+        if let Some((i, score)) = best
+            && score >= self.opts.match_threshold
+        {
+            self.update(i, &embedding);
+            let confirmed =
+                self.clusters[i].count >= self.opts.confirm_count || !self.opts.confirm_new;
+            if self.clusters[i].label.is_none() && confirmed && self.next_label <= MAX_SPEAKERS {
+                self.clusters[i].label = Some(self.next_label);
+                self.next_label += 1;
             }
+            return self.clusters[i]
+                .label
+                .or_else(|| self.closest_label(&embedding));
         }
 
         if !may_create || self.next_label > MAX_SPEAKERS {
@@ -332,7 +343,8 @@ fn words_from_tokens(tokens: &[String], times: &[f32]) -> Vec<Word> {
     }
     for (tok, &t) in tokens.iter().zip(times) {
         let tok = tok.replace('\u{2581}', " ");
-        let is_punct = !tok.trim().is_empty() && tok.trim().chars().all(|c| c.is_ascii_punctuation());
+        let is_punct =
+            !tok.trim().is_empty() && tok.trim().chars().all(|c| c.is_ascii_punctuation());
         match words.last_mut() {
             Some(w) if !tok.starts_with(' ') || is_punct => {
                 w.text.push_str(&tok);

@@ -117,7 +117,11 @@ fn model_search_dirs(app: &AppHandle) -> Vec<PathBuf> {
     }
     // Development checkout: <repo>/models
     #[cfg(debug_assertions)]
-    dirs.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("models"));
+    dirs.push(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("models"),
+    );
     dirs
 }
 
@@ -138,7 +142,9 @@ fn download_dir(app: &AppHandle) -> PathBuf {
 }
 
 fn find_multi(app: &AppHandle) -> Option<(PathBuf, PathBuf)> {
-    model_search_dirs(app).iter().find_map(|d| asr::find_multi_model(d))
+    model_search_dirs(app)
+        .iter()
+        .find_map(|d| asr::find_multi_model(d))
 }
 
 /// Loads the speech engine for the configured language (plus the speaker
@@ -156,9 +162,18 @@ fn load_models_in_background(app: AppHandle) {
         let loaded = if multi {
             match find_multi(&app) {
                 Some((model_dir, vad)) => {
-                    set_status(&app, Status::Loading { model: "Multilingual (Parakeet TDT v3)".into() });
-                    asr::load_offline(&model_dir, &vad, threads)
-                        .map(|e| (asr::Engine::Offline(e), "Multilingual · Parakeet TDT v3".to_string()))
+                    set_status(
+                        &app,
+                        Status::Loading {
+                            model: "Multilingual (Parakeet TDT v3)".into(),
+                        },
+                    );
+                    asr::load_offline(&model_dir, &vad, threads).map(|e| {
+                        (
+                            asr::Engine::Offline(e),
+                            "Multilingual · Parakeet TDT v3".to_string(),
+                        )
+                    })
                 }
                 None => Err(anyhow::anyhow!(
                     "The Ukrainian / multilingual model isn't downloaded yet — open Settings → General"
@@ -171,12 +186,22 @@ fn load_models_in_background(app: AppHandle) {
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_default();
-                    set_status(&app, Status::Loading { model: name.clone() });
-                    asr::load_recognizer(&model_dir, threads).map(|r| (asr::Engine::Streaming(r), name))
+                    set_status(
+                        &app,
+                        Status::Loading {
+                            model: name.clone(),
+                        },
+                    );
+                    asr::load_recognizer(&model_dir, threads)
+                        .map(|r| (asr::Engine::Streaming(r), name))
                 }
                 None => {
-                    let list: Vec<String> = searched.iter().map(|d| d.display().to_string()).collect();
-                    Err(anyhow::anyhow!("No model found. Looked in: {}", list.join("; ")))
+                    let list: Vec<String> =
+                        searched.iter().map(|d| d.display().to_string()).collect();
+                    Err(anyhow::anyhow!(
+                        "No model found. Looked in: {}",
+                        list.join("; ")
+                    ))
                 }
             }
         };
@@ -184,7 +209,12 @@ fn load_models_in_background(app: AppHandle) {
             Ok(x) => x,
             Err(e) => {
                 log::error!("model load failed: {e:#}");
-                set_status(&app, Status::Error { message: format!("{e:#}") });
+                set_status(
+                    &app,
+                    Status::Error {
+                        message: format!("{e:#}"),
+                    },
+                );
                 return;
             }
         };
@@ -207,7 +237,13 @@ fn load_models_in_background(app: AppHandle) {
         let has_speakers = state.speaker_extractor.lock().unwrap().is_some();
 
         log::info!("models ready: {model}, speakers: {has_speakers}, threads: {threads}");
-        set_status(&app, Status::Ready { model, speakers: has_speakers });
+        set_status(
+            &app,
+            Status::Ready {
+                model,
+                speakers: has_speakers,
+            },
+        );
     });
 }
 
@@ -244,7 +280,12 @@ fn download_multi_model(app: AppHandle) {
 
 /// Switches the speech language: "en" (streaming English) or "multi".
 #[tauri::command]
-fn set_speech_language(app: AppHandle, state: State<AppState>, ai: State<ai::Ai>, language: String) -> Result<(), String> {
+fn set_speech_language(
+    app: AppHandle,
+    state: State<AppState>,
+    ai: State<ai::Ai>,
+    language: String,
+) -> Result<(), String> {
     if language != "en" && language != "multi" {
         return Err("unknown language".into());
     }
@@ -306,7 +347,13 @@ fn start_pipeline(
         while !level_stop.load(Ordering::Relaxed) {
             std::thread::sleep(std::time::Duration::from_millis(100));
             let peak = f32::from_bits(level.swap(0, Ordering::Relaxed)).min(1.0);
-            let _ = level_app.emit("level", LevelEvent { source, level: peak });
+            let _ = level_app.emit(
+                "level",
+                LevelEvent {
+                    source,
+                    level: peak,
+                },
+            );
         }
     });
 
@@ -490,11 +537,11 @@ fn open_transcripts(app: AppHandle, state: State<AppState>) -> Result<(), String
 
 /// Click-through mode: the overlay ignores the mouse so you can click what is behind it.
 fn set_click_through_impl(app: &AppHandle, enabled: bool) {
-    if let Some(window) = app.get_webview_window("main") {
-        if let Err(e) = window.set_ignore_cursor_events(enabled) {
-            log::warn!("set_ignore_cursor_events failed: {e}");
-            return;
-        }
+    if let Some(window) = app.get_webview_window("main")
+        && let Err(e) = window.set_ignore_cursor_events(enabled)
+    {
+        log::warn!("set_ignore_cursor_events failed: {e}");
+        return;
     }
     app.state::<AppState>()
         .click_through
@@ -503,7 +550,10 @@ fn set_click_through_impl(app: &AppHandle, enabled: bool) {
 }
 
 fn toggle_click_through(app: &AppHandle) {
-    let current = app.state::<AppState>().click_through.load(Ordering::Relaxed);
+    let current = app
+        .state::<AppState>()
+        .click_through
+        .load(Ordering::Relaxed);
     set_click_through_impl(app, !current);
 }
 
@@ -531,7 +581,9 @@ fn place_on_first_run(app: &tauri::App) {
         .app_config_dir()
         .map(|d| d.join(tauri_plugin_window_state::DEFAULT_FILENAME).exists())
         .unwrap_or(false);
-    let Some(window) = app.get_webview_window("main") else { return };
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
     if saved {
         return;
     }
@@ -540,7 +592,9 @@ fn place_on_first_run(app: &tauri::App) {
     };
     let area = monitor.work_area();
     let x = area.position.x + (area.size.width as i32 - size.width as i32) / 2;
-    let y = area.position.y + area.size.height as i32 - size.height as i32 - (48.0 * monitor.scale_factor()) as i32;
+    let y = area.position.y + area.size.height as i32
+        - size.height as i32
+        - (48.0 * monitor.scale_factor()) as i32;
     let _ = window.set_position(tauri::PhysicalPosition::new(x, y.max(area.position.y)));
 }
 
@@ -572,19 +626,51 @@ fn hotkey_label(spec: &str) -> String {
 }
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
-    let lock = MenuItem::with_id(app, "lock", "Lock / unlock overlay", true, Some("CmdOrCtrl+Shift+L"))?;
-    let capture = MenuItem::with_id(app, "capture", "Start / stop captions", true, Some("CmdOrCtrl+Shift+K"))?;
-    let ask = MenuItem::with_id(app, "ask", "Suggest a reply (AI)", true, Some("CmdOrCtrl+Shift+J"))?;
-    let panic = MenuItem::with_id(app, "panic", "Panic: stop and hide everything", true, Some("CmdOrCtrl+Shift+X"))?;
+    let lock = MenuItem::with_id(
+        app,
+        "lock",
+        "Lock / unlock overlay",
+        true,
+        Some("CmdOrCtrl+Shift+L"),
+    )?;
+    let capture = MenuItem::with_id(
+        app,
+        "capture",
+        "Start / stop captions",
+        true,
+        Some("CmdOrCtrl+Shift+K"),
+    )?;
+    let ask = MenuItem::with_id(
+        app,
+        "ask",
+        "Suggest a reply (AI)",
+        true,
+        Some("CmdOrCtrl+Shift+J"),
+    )?;
+    let panic = MenuItem::with_id(
+        app,
+        "panic",
+        "Panic: stop and hide everything",
+        true,
+        Some("CmdOrCtrl+Shift+X"),
+    )?;
     let show = MenuItem::with_id(app, "show", "Show / hide overlay", true, None::<&str>)?;
     let folder = MenuItem::with_id(app, "folder", "Open transcripts folder", true, None::<&str>)?;
-    let settings = MenuItem::with_id(app, "settings", "Settings and scenarios…", true, None::<&str>)?;
+    let settings = MenuItem::with_id(
+        app,
+        "settings",
+        "Settings and scenarios…",
+        true,
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(
         app,
-        &[&lock, &capture, &ask, &panic, &sep, &show, &folder, &settings, &sep2, &quit],
+        &[
+            &lock, &capture, &ask, &panic, &sep, &show, &folder, &settings, &sep2, &quit,
+        ],
     )?;
 
     let mut tray = TrayIconBuilder::with_id("main")
@@ -659,10 +745,10 @@ fn show_settings(app: &AppHandle) {
 /// (Windows: WDA_EXCLUDEFROMCAPTURE, macOS: NSWindowSharingNone).
 fn apply_capture_protection(app: &AppHandle, hidden: bool) {
     for label in WINDOWS {
-        if let Some(w) = app.get_webview_window(label) {
-            if let Err(e) = w.set_content_protected(hidden) {
-                log::warn!("content protection on {label}: {e}");
-            }
+        if let Some(w) = app.get_webview_window(label)
+            && let Err(e) = w.set_content_protected(hidden)
+        {
+            log::warn!("content protection on {label}: {e}");
         }
     }
 }
@@ -696,7 +782,11 @@ fn ai_key_status(ai: State<ai::Ai>, provider: ai::Provider) -> ai::KeyStatus {
 }
 
 #[tauri::command]
-fn ai_set_key(ai: State<ai::Ai>, provider: ai::Provider, key: String) -> Result<ai::KeyStatus, String> {
+fn ai_set_key(
+    ai: State<ai::Ai>,
+    provider: ai::Provider,
+    key: String,
+) -> Result<ai::KeyStatus, String> {
     ai.set_key(provider, &key).map_err(|e| format!("{e:#}"))?;
     Ok(ai.key_status(provider))
 }
@@ -799,7 +889,9 @@ fn open_url(app: AppHandle, url: String) -> Result<(), String> {
     if !ALLOWED.iter().any(|p| url.starts_with(p)) {
         return Err("blocked".into());
     }
-    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -863,7 +955,10 @@ pub fn run() {
         .setup(move |app| {
             log::info!("Live Captions {} starting", app.package_info().version);
             let handle = app.handle().clone();
-            let config_dir = handle.path().app_config_dir().unwrap_or_else(|_| PathBuf::from("."));
+            let config_dir = handle
+                .path()
+                .app_config_dir()
+                .unwrap_or_else(|_| PathBuf::from("."));
             let ai = ai::Ai::new(config_dir, scenarios_dir(&handle));
             let hide = ai.config().hide_from_capture;
             app.manage(ai);
@@ -906,11 +1001,11 @@ pub fn run() {
         ])
         // The answer card and Settings hide instead of closing, so they reopen instantly.
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() != "main" {
-                    api.prevent_close();
-                    let _ = window.hide();
-                }
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && window.label() != "main"
+            {
+                api.prevent_close();
+                let _ = window.hide();
             }
         })
         .build(tauri::generate_context!())

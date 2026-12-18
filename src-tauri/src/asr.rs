@@ -10,11 +10,11 @@
 use std::collections::VecDeque;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use crossbeam_channel::{Receiver, RecvTimeoutError};
 use sherpa_onnx::{
     LinearResampler, OfflineModelConfig, OfflineRecognizer, OfflineRecognizerConfig,
@@ -33,9 +33,14 @@ pub const VAD_MODEL_FILE: &str = "silero_vad.onnx";
 pub fn find_multi_model(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     let model = dir.join(MULTI_MODEL_DIR);
     let vad = dir.join(VAD_MODEL_FILE);
-    let complete = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"]
-        .iter()
-        .all(|f| model.join(f).is_file());
+    let complete = [
+        "encoder.int8.onnx",
+        "decoder.int8.onnx",
+        "joiner.int8.onnx",
+        "tokens.txt",
+    ]
+    .iter()
+    .all(|f| model.join(f).is_file());
     (complete && vad.is_file()).then_some((model, vad))
 }
 
@@ -74,8 +79,14 @@ fn find_onnx(dir: &Path, prefix: &str) -> Result<String> {
 
 /// "cuda" in GPU builds, "cpu" otherwise; `LIVE_CAPTIONS_PROVIDER` overrides it.
 pub fn default_provider() -> String {
-    std::env::var("LIVE_CAPTIONS_PROVIDER")
-        .unwrap_or_else(|_| if cfg!(feature = "cuda") { "cuda" } else { "cpu" }.to_string())
+    std::env::var("LIVE_CAPTIONS_PROVIDER").unwrap_or_else(|_| {
+        if cfg!(feature = "cuda") {
+            "cuda"
+        } else {
+            "cpu"
+        }
+        .to_string()
+    })
 }
 
 /// Loads a streaming transducer model (encoder/decoder/joiner + tokens.txt).
@@ -84,7 +95,6 @@ pub fn load_recognizer(model_dir: &Path, num_threads: i32) -> Result<OnlineRecog
         encoder: Some(find_onnx(model_dir, "encoder")?),
         decoder: Some(find_onnx(model_dir, "decoder")?),
         joiner: Some(find_onnx(model_dir, "joiner")?),
-        ..Default::default()
     };
     let config = OnlineRecognizerConfig {
         model_config: OnlineModelConfig {
@@ -169,7 +179,8 @@ impl AudioHistory {
     }
 
     fn slice(&mut self, from_secs: f32, to_secs: f32) -> Vec<f32> {
-        let idx = |t: f32| ((t * ASR_SAMPLE_RATE as f32) as u64).saturating_sub(self.start) as usize;
+        let idx =
+            |t: f32| ((t * ASR_SAMPLE_RATE as f32) as u64).saturating_sub(self.start) as usize;
         let len = self.samples.len();
         let (a, b) = (idx(from_secs).min(len), idx(to_secs).min(len));
         self.samples.make_contiguous()[a..b.max(a)].to_vec()
@@ -187,8 +198,12 @@ pub fn run(
 ) {
     let stream = recognizer.create_stream();
     let mut resampler: Option<(u32, LinearResampler)> = None;
-    let silence = vec![0.0f32; (ASR_SAMPLE_RATE as f32 * SILENCE_FILL_AFTER.as_secs_f32()) as usize];
-    let mut history = AudioHistory { samples: VecDeque::new(), start: 0 };
+    let silence =
+        vec![0.0f32; (ASR_SAMPLE_RATE as f32 * SILENCE_FILL_AFTER.as_secs_f32()) as usize];
+    let mut history = AudioHistory {
+        samples: VecDeque::new(),
+        start: 0,
+    };
     let mut fed_samples: u64 = 0;
     // Tokens of the current model segment already emitted as finished lines.
     let mut committed = 0usize;
@@ -235,7 +250,12 @@ pub fn run(
         let (tokens, times) = match recognizer.get_result(&stream) {
             Some(r) => {
                 let seg_start = r.start_time.unwrap_or(0.0);
-                let times: Vec<f32> = r.timestamps.unwrap_or_default().iter().map(|t| seg_start + t).collect();
+                let times: Vec<f32> = r
+                    .timestamps
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|t| seg_start + t)
+                    .collect();
                 (r.tokens, times)
             }
             None => (Vec::new(), Vec::new()),
@@ -248,27 +268,31 @@ pub fn run(
             committed += 1;
         }
 
-        let mut finish = |range: Range<usize>, history: &mut AudioHistory, last_line_end: &mut f32| {
-            let text = tokens[range.clone()].concat().trim().to_string();
-            if text.is_empty() {
-                return;
-            }
-            let first = times[range.start];
-            let last = times[range.end - 1];
-            let start = (first - 0.4).max(*last_line_end).max(history.start_secs());
-            let end = (last + 0.6).min(now).max(start);
-            let audio = history.slice(start, end);
-            let token_times = times[range.clone()].iter().map(|t| (t - start).max(0.0)).collect();
-            *last_line_end = end;
-            emit(Caption {
-                text,
-                is_final: true,
-                audio,
-                end_secs: end,
-                tokens: tokens[range].to_vec(),
-                token_times,
-            });
-        };
+        let mut finish =
+            |range: Range<usize>, history: &mut AudioHistory, last_line_end: &mut f32| {
+                let text = tokens[range.clone()].concat().trim().to_string();
+                if text.is_empty() {
+                    return;
+                }
+                let first = times[range.start];
+                let last = times[range.end - 1];
+                let start = (first - 0.4).max(*last_line_end).max(history.start_secs());
+                let end = (last + 0.6).min(now).max(start);
+                let audio = history.slice(start, end);
+                let token_times = times[range.clone()]
+                    .iter()
+                    .map(|t| (t - start).max(0.0))
+                    .collect();
+                *last_line_end = end;
+                emit(Caption {
+                    text,
+                    is_final: true,
+                    audio,
+                    end_secs: end,
+                    tokens: tokens[range].to_vec(),
+                    token_times,
+                });
+            };
 
         if committed < usable {
             let first = times[committed];
@@ -282,7 +306,11 @@ pub fn run(
                 let half = first + MAX_LINE_SECS / 2.0;
                 let best = (committed + 1..usable)
                     .filter(|&k| tokens[k].starts_with(' ') && times[k] >= half)
-                    .max_by(|&a, &b| (times[a] - times[a - 1]).total_cmp(&(times[b] - times[b - 1])).then(a.cmp(&b)));
+                    .max_by(|&a, &b| {
+                        (times[a] - times[a - 1])
+                            .total_cmp(&(times[b] - times[b - 1]))
+                            .then(a.cmp(&b))
+                    });
                 if let Some(k) = best {
                     finish(committed..k, &mut history, &mut last_line_end);
                     committed = k;
@@ -338,17 +366,19 @@ pub struct OfflineEngine {
 
 /// Loads the multilingual Parakeet TDT v3 model.
 pub fn load_offline(model_dir: &Path, vad_model: &Path, num_threads: i32) -> Result<OfflineEngine> {
-    let mut config = OfflineRecognizerConfig::default();
-    config.model_config = OfflineModelConfig {
-        transducer: OfflineTransducerModelConfig {
-            encoder: Some(find_onnx(model_dir, "encoder")?),
-            decoder: Some(find_onnx(model_dir, "decoder")?),
-            joiner: Some(find_onnx(model_dir, "joiner")?),
+    let config = OfflineRecognizerConfig {
+        model_config: OfflineModelConfig {
+            transducer: OfflineTransducerModelConfig {
+                encoder: Some(find_onnx(model_dir, "encoder")?),
+                decoder: Some(find_onnx(model_dir, "decoder")?),
+                joiner: Some(find_onnx(model_dir, "joiner")?),
+            },
+            tokens: Some(model_dir.join("tokens.txt").to_string_lossy().into_owned()),
+            num_threads,
+            provider: Some(default_provider()),
+            model_type: Some("nemo_transducer".into()),
+            ..Default::default()
         },
-        tokens: Some(model_dir.join("tokens.txt").to_string_lossy().into_owned()),
-        num_threads,
-        provider: Some(default_provider()),
-        model_type: Some("nemo_transducer".into()),
         ..Default::default()
     };
     let recognizer = OfflineRecognizer::create(&config)
@@ -360,7 +390,12 @@ pub fn load_offline(model_dir: &Path, vad_model: &Path, num_threads: i32) -> Res
 }
 
 /// Runs whichever engine is loaded; see [`run`] and [`run_offline`].
-pub fn run_engine(engine: &Engine, rx: Receiver<AudioChunk>, stop: &AtomicBool, emit: impl FnMut(Caption)) {
+pub fn run_engine(
+    engine: &Engine,
+    rx: Receiver<AudioChunk>,
+    stop: &AtomicBool,
+    emit: impl FnMut(Caption),
+) {
     match engine {
         Engine::Streaming(r) => run(r, rx, stop, emit),
         Engine::Offline(o) => run_offline(o, rx, stop, emit),
@@ -399,7 +434,9 @@ impl Agc {
                 (Self::TARGET_RMS / self.level).clamp(1.0, Self::MAX_GAIN)
             };
             if gain > 1.0 {
-                block.iter_mut().for_each(|s| *s = (*s * gain).clamp(-1.0, 1.0));
+                block
+                    .iter_mut()
+                    .for_each(|s| *s = (*s * gain).clamp(-1.0, 1.0));
             }
         }
     }
@@ -418,7 +455,12 @@ impl OfflineEngine {
 }
 
 /// Pseudo-streaming with an offline model: VAD phrases, live re-decodes, final decode.
-pub fn run_offline(engine: &OfflineEngine, rx: Receiver<AudioChunk>, stop: &AtomicBool, mut emit: impl FnMut(Caption)) {
+pub fn run_offline(
+    engine: &OfflineEngine,
+    rx: Receiver<AudioChunk>,
+    stop: &AtomicBool,
+    mut emit: impl FnMut(Caption),
+) {
     let vad_config = VadModelConfig {
         silero_vad: SileroVadModelConfig {
             model: Some(engine.vad_model.to_string_lossy().into_owned()),
@@ -441,8 +483,12 @@ pub fn run_offline(engine: &OfflineEngine, rx: Receiver<AudioChunk>, stop: &Atom
     };
 
     let mut resampler: Option<(u32, LinearResampler)> = None;
-    let silence = vec![0.0f32; (ASR_SAMPLE_RATE as f32 * SILENCE_FILL_AFTER.as_secs_f32()) as usize];
-    let mut history = AudioHistory { samples: VecDeque::new(), start: 0 };
+    let silence =
+        vec![0.0f32; (ASR_SAMPLE_RATE as f32 * SILENCE_FILL_AFTER.as_secs_f32()) as usize];
+    let mut history = AudioHistory {
+        samples: VecDeque::new(),
+        start: 0,
+    };
     let mut pending: Vec<f32> = Vec::new();
     let mut fed_samples: u64 = 0;
     let mut speech_start: Option<f32> = None;
@@ -518,7 +564,8 @@ pub fn run_offline(engine: &OfflineEngine, rx: Receiver<AudioChunk>, stop: &Atom
 
         // Phrase in progress: refresh the live text now and then.
         if vad.detected() {
-            let start = *speech_start.get_or_insert((now - PRE_ROLL_SECS - 0.3).max(history.start_secs()));
+            let start =
+                *speech_start.get_or_insert((now - PRE_ROLL_SECS - 0.3).max(history.start_secs()));
             if now - last_partial_at >= PARTIAL_EVERY_SECS {
                 last_partial_at = now;
                 let audio = history.slice(start, now);
@@ -565,11 +612,19 @@ mod tests {
             let rate = wave.sample_rate() as u32;
             let (tx, rx) = crossbeam_channel::unbounded();
             for chunk in wave.samples().chunks((rate / 50) as usize) {
-                tx.send(AudioChunk { rate, samples: chunk.to_vec() }).unwrap();
+                tx.send(AudioChunk {
+                    rate,
+                    samples: chunk.to_vec(),
+                })
+                .unwrap();
             }
             // 2 s of trailing silence so the endpoint fires, then hang up.
             for _ in 0..100 {
-                tx.send(AudioChunk { rate, samples: vec![0.0; (rate / 50) as usize] }).unwrap();
+                tx.send(AudioChunk {
+                    rate,
+                    samples: vec![0.0; (rate / 50) as usize],
+                })
+                .unwrap();
             }
             drop(tx);
 

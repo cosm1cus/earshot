@@ -8,11 +8,11 @@
 //! plugging in headphones or switching the output mid-call reopens the stream
 //! on the new device instead of silently capturing nothing.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 use crossbeam_channel::Sender;
@@ -199,7 +199,9 @@ where
         move |err: cpal::Error| match err.kind() {
             // Glitches (loopback reports them whenever playback starts/stops) and
             // rerouting the stream already handled are harmless.
-            cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied | cpal::ErrorKind::DeviceChanged => {}
+            cpal::ErrorKind::Xrun
+            | cpal::ErrorKind::RealtimeDenied
+            | cpal::ErrorKind::DeviceChanged => {}
             _ => {
                 log::warn!("audio stream error: {err}");
                 failed.store(true, Ordering::Relaxed);
