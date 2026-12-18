@@ -56,8 +56,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: release
+          key: release-v2
           cache-on-failure: true
+      # sherpa-onnx's build script downloads its static libraries into target/sherpa-onnx-prebuilt,
+      # which rust-cache prunes while keeping the build script's output: cache that folder too.
+      # (Listed after rust-cache, so it is saved before rust-cache cleans the target dir.)
+      - uses: actions/cache@v6
+        with:
+          path: src-tauri/target/sherpa-onnx-prebuilt
+          key: sherpa-onnx-prebuilt-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about
