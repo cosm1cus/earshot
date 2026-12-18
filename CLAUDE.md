@@ -31,6 +31,14 @@ Markdown scenarios. Three windows (`index.html` overlay, `assistant.html` answer
 content-protected (hidden from screen sharing). `npm run dev` previews every window with a demo backend (`src/api.ts`).
 The AI path was never run against the real API (no key on the build machine) — verify after the user adds a key.
 
+## Build workflow (keep it fast)
+- Batch features; test each in the fast loop; build the installer **once** at the end.
+- UI only: `npm run dev` (browser, demo backend, instant reload).
+- App: `scripts/build-fast.ps1 -Run` → `target/fast/live-captions.exe` (no LTO, incremental: seconds after the first build).
+- Pipelines: `cargo build --profile fast --example eval` + `scripts/eval/*`.
+- Windows links with `rust-lld` (`src-tauri/.cargo/config.toml`): incremental debug builds 23 s → 5 s.
+- Installer: `scripts/build-windows.ps1` (full LTO, NSIS) only for a release.
+
 ## Useful commands
 - Models: `bash scripts/download-models.sh` (→ `models/`, not in git).
 - Dev: `npm install && npm run tauri dev`.

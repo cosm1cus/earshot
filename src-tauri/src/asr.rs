@@ -1,4 +1,11 @@
-//! Streaming speech recognition with sherpa-onnx.
+//! Speech recognition with sherpa-onnx.
+//!
+//! Two engines:
+//! - English: Nemotron Speech Streaming (a true streaming model, words appear as spoken).
+//! - Multilingual (Ukrainian and 24 more languages, auto-detected): Parakeet TDT
+//!   0.6B v3, an offline model run as pseudo-streaming — Silero VAD cuts phrases,
+//!   the phrase in progress is re-decoded every ~0.8 s for live text, and the
+//!   finished phrase is decoded once more as the final line.
 
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -10,13 +17,30 @@ use std::time::Duration;
 use anyhow::{anyhow, Context, Result};
 use crossbeam_channel::{Receiver, RecvTimeoutError};
 use sherpa_onnx::{
-    LinearResampler, OnlineModelConfig, OnlineRecognizer, OnlineRecognizerConfig,
-    OnlineTransducerModelConfig,
+    LinearResampler, OfflineModelConfig, OfflineRecognizer, OfflineRecognizerConfig,
+    OfflineTransducerModelConfig, OnlineModelConfig, OnlineRecognizer, OnlineRecognizerConfig,
+    OnlineTransducerModelConfig, SileroVadModelConfig, VadModelConfig, VoiceActivityDetector,
 };
 
 const ASR_SAMPLE_RATE: u32 = 16_000;
 
-/// Finds a model folder: either `dir` itself or its first subfolder with `tokens.txt`.
+/// Folder name of the multilingual model inside a models directory.
+pub const MULTI_MODEL_DIR: &str = "parakeet-tdt-0.6b-v3";
+/// Silero VAD model file inside a models directory (needed by the multilingual engine).
+pub const VAD_MODEL_FILE: &str = "silero_vad.onnx";
+
+/// The multilingual model folder in `dir`, if it is complete.
+pub fn find_multi_model(dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    let model = dir.join(MULTI_MODEL_DIR);
+    let vad = dir.join(VAD_MODEL_FILE);
+    let complete = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"]
+        .iter()
+        .all(|f| model.join(f).is_file());
+    (complete && vad.is_file()).then_some((model, vad))
+}
+
+/// Finds a model folder: either `dir` itself or its first subfolder with `tokens.txt`
+/// (skipping the multilingual model, which has its own loader).
 pub fn find_model_dir(dir: &Path) -> Option<PathBuf> {
     if dir.join("tokens.txt").is_file() {
         return Some(dir.to_path_buf());
@@ -25,6 +49,7 @@ pub fn find_model_dir(dir: &Path) -> Option<PathBuf> {
         .ok()?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.is_dir() && p.join("tokens.txt").is_file())
+        .filter(|p| p.file_name().is_some_and(|n| n != MULTI_MODEL_DIR))
         .collect();
     subdirs.sort();
     subdirs.into_iter().next()
@@ -297,8 +322,220 @@ fn is_punctuation(token: &str) -> bool {
     !t.is_empty() && t.chars().all(|c| c.is_ascii_punctuation())
 }
 
-/// Shared handle to the loaded recognizer.
-pub type SharedRecognizer = Arc<OnlineRecognizer>;
+/// A loaded speech engine.
+pub enum Engine {
+    Streaming(OnlineRecognizer),
+    Offline(OfflineEngine),
+}
+
+/// Shared handle to the loaded engine.
+pub type SharedRecognizer = Arc<Engine>;
+
+pub struct OfflineEngine {
+    recognizer: OfflineRecognizer,
+    vad_model: PathBuf,
+}
+
+/// Loads the multilingual Parakeet TDT v3 model.
+pub fn load_offline(model_dir: &Path, vad_model: &Path, num_threads: i32) -> Result<OfflineEngine> {
+    let mut config = OfflineRecognizerConfig::default();
+    config.model_config = OfflineModelConfig {
+        transducer: OfflineTransducerModelConfig {
+            encoder: Some(find_onnx(model_dir, "encoder")?),
+            decoder: Some(find_onnx(model_dir, "decoder")?),
+            joiner: Some(find_onnx(model_dir, "joiner")?),
+        },
+        tokens: Some(model_dir.join("tokens.txt").to_string_lossy().into_owned()),
+        num_threads,
+        provider: Some(default_provider()),
+        model_type: Some("nemo_transducer".into()),
+        ..Default::default()
+    };
+    let recognizer = OfflineRecognizer::create(&config)
+        .with_context(|| format!("failed to load model from {}", model_dir.display()))?;
+    Ok(OfflineEngine {
+        recognizer,
+        vad_model: vad_model.to_path_buf(),
+    })
+}
+
+/// Runs whichever engine is loaded; see [`run`] and [`run_offline`].
+pub fn run_engine(engine: &Engine, rx: Receiver<AudioChunk>, stop: &AtomicBool, emit: impl FnMut(Caption)) {
+    match engine {
+        Engine::Streaming(r) => run(r, rx, stop, emit),
+        Engine::Offline(o) => run_offline(o, rx, stop, emit),
+    }
+}
+
+/// Seconds between re-decodes of the phrase in progress (live text).
+const PARTIAL_EVERY_SECS: f32 = 0.8;
+/// Audio kept before the VAD's speech start for the live text.
+const PRE_ROLL_SECS: f32 = 0.35;
+const VAD_WINDOW: usize = 512;
+
+/// Automatic gain: brings quiet speakers up to a level the VAD and model
+/// handle well, without boosting silence or loud audio.
+struct Agc {
+    level: f32,
+}
+
+impl Agc {
+    const TARGET_RMS: f32 = 0.05;
+    const MAX_GAIN: f32 = 24.0;
+    /// Below this, treat the input as silence/noise and leave it alone.
+    const FLOOR_RMS: f32 = 0.0004;
+
+    fn process(&mut self, samples: &mut [f32]) {
+        for block in samples.chunks_mut(320) {
+            let rms = (block.iter().map(|s| s * s).sum::<f32>() / block.len() as f32).sqrt();
+            // Fast attack, slow release (~2 s) so gain doesn't pump between words.
+            let k = if rms > self.level { 0.3 } else { 0.01 };
+            self.level += (rms - self.level) * k;
+            let gain = if self.level < Self::FLOOR_RMS {
+                1.0
+            } else {
+                (Self::TARGET_RMS / self.level).clamp(1.0, Self::MAX_GAIN)
+            };
+            if gain > 1.0 {
+                block.iter_mut().for_each(|s| *s = (*s * gain).clamp(-1.0, 1.0));
+            }
+        }
+    }
+}
+
+impl OfflineEngine {
+    fn decode(&self, samples: &[f32]) -> Option<sherpa_onnx::OfflineRecognizerResult> {
+        if samples.is_empty() {
+            return None;
+        }
+        let stream = self.recognizer.create_stream();
+        stream.accept_waveform(ASR_SAMPLE_RATE as i32, samples);
+        self.recognizer.decode(&stream);
+        stream.get_result()
+    }
+}
+
+/// Pseudo-streaming with an offline model: VAD phrases, live re-decodes, final decode.
+pub fn run_offline(engine: &OfflineEngine, rx: Receiver<AudioChunk>, stop: &AtomicBool, mut emit: impl FnMut(Caption)) {
+    let vad_config = VadModelConfig {
+        silero_vad: SileroVadModelConfig {
+            model: Some(engine.vad_model.to_string_lossy().into_owned()),
+            threshold: 0.5,
+            // A pause this long ends a caption line.
+            min_silence_duration: 0.6,
+            min_speech_duration: 0.25,
+            window_size: VAD_WINDOW as i32,
+            // Long monologues are cut into lines of at most this length.
+            max_speech_duration: 15.0,
+        },
+        sample_rate: ASR_SAMPLE_RATE as i32,
+        num_threads: 1,
+        provider: Some("cpu".into()),
+        ..Default::default()
+    };
+    let Some(vad) = VoiceActivityDetector::create(&vad_config, 40.0) else {
+        log::error!("cannot load VAD model {}", engine.vad_model.display());
+        return;
+    };
+
+    let mut resampler: Option<(u32, LinearResampler)> = None;
+    let silence = vec![0.0f32; (ASR_SAMPLE_RATE as f32 * SILENCE_FILL_AFTER.as_secs_f32()) as usize];
+    let mut history = AudioHistory { samples: VecDeque::new(), start: 0 };
+    let mut pending: Vec<f32> = Vec::new();
+    let mut fed_samples: u64 = 0;
+    let mut speech_start: Option<f32> = None;
+    let mut last_partial_at = 0.0f32;
+    let mut last_partial = String::new();
+    let mut agc = Agc { level: 0.0 };
+
+    while !stop.load(Ordering::Relaxed) {
+        let mut samples = match rx.recv_timeout(SILENCE_FILL_AFTER) {
+            Ok(first) => {
+                let rate = first.rate;
+                let mut samples = first.samples;
+                while let Ok(more) = rx.try_recv() {
+                    if more.rate == rate {
+                        samples.extend_from_slice(&more.samples);
+                    }
+                }
+                if rate == ASR_SAMPLE_RATE {
+                    samples
+                } else {
+                    if resampler.as_ref().is_none_or(|(r, _)| *r != rate) {
+                        resampler = LinearResampler::create(rate as i32, ASR_SAMPLE_RATE as i32)
+                            .map(|r| (rate, r));
+                    }
+                    match &resampler {
+                        Some((_, r)) => r.resample(&samples, false),
+                        None => continue,
+                    }
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => silence.clone(),
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
+        agc.process(&mut samples);
+        history.push(&samples);
+        fed_samples += samples.len() as u64;
+        pending.extend_from_slice(&samples);
+        let whole = pending.len() / VAD_WINDOW * VAD_WINDOW;
+        for window in pending[..whole].chunks(VAD_WINDOW) {
+            vad.accept_waveform(window);
+        }
+        pending.drain(..whole);
+        let now = fed_samples as f32 / ASR_SAMPLE_RATE as f32;
+
+        // Finished phrases.
+        while !vad.is_empty() {
+            let Some(segment) = vad.front() else { break };
+            let audio = segment.samples().to_vec();
+            let start = segment.start() as f32 / ASR_SAMPLE_RATE as f32;
+            vad.pop();
+            if let Some(r) = engine.decode(&audio) {
+                let text = r.text.trim().to_string();
+                if !text.is_empty() {
+                    emit(Caption {
+                        text,
+                        is_final: true,
+                        end_secs: start + audio.len() as f32 / ASR_SAMPLE_RATE as f32,
+                        token_times: r.timestamps.unwrap_or_default(),
+                        tokens: r.tokens,
+                        audio,
+                    });
+                }
+            }
+            speech_start = None;
+            if !last_partial.is_empty() {
+                last_partial.clear();
+            }
+        }
+
+        // Phrase in progress: refresh the live text now and then.
+        if vad.detected() {
+            let start = *speech_start.get_or_insert((now - PRE_ROLL_SECS - 0.3).max(history.start_secs()));
+            if now - last_partial_at >= PARTIAL_EVERY_SECS {
+                last_partial_at = now;
+                let audio = history.slice(start, now);
+                if let Some(r) = engine.decode(&audio) {
+                    let text = r.text.trim().to_string();
+                    if text != last_partial {
+                        last_partial = text.clone();
+                        emit(Caption {
+                            text,
+                            is_final: false,
+                            audio: Vec::new(),
+                            end_secs: now,
+                            tokens: Vec::new(),
+                            token_times: Vec::new(),
+                        });
+                    }
+                }
+            }
+        } else if speech_start.is_some() && vad.is_empty() {
+            // Speech ended but the VAD hasn't produced the segment yet: keep the live text.
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

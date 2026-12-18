@@ -320,6 +320,16 @@ window.addEventListener("DOMContentLoaded", async () => {
   await api.on<boolean>("click-through", onClickThrough);
   await api.on<null>("toggle-capture", () => void toggle());
   await api.on<string>("notice", (msg) => toast(msg));
+  await api.on<null>("panic", () => {
+    running = false;
+    finals.length = 0;
+    partials.clear();
+    level = 0;
+    renderMeter();
+    openSettings(false);
+    renderToggle();
+    render();
+  });
   await api.on<AiEvent>("ai", (e) => {
     const askBtn = $<HTMLButtonElement>("ask");
     if (e.kind === "start") askBtn.classList.add("busy");

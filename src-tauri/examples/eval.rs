@@ -53,7 +53,15 @@ fn main() -> anyhow::Result<()> {
         None => asr::find_model_dir(&models).expect("no ASR model in ../models"),
     };
     let replaying = args.iter().any(|a| a == "--replay");
-    let recognizer = if replaying { None } else { Some(asr::load_recognizer(&model_dir, 4)?) };
+    // `--multi <vad.onnx>`: the multilingual offline engine (model dir from --model-dir).
+    let multi_vad = args.iter().position(|a| a == "--multi").map(|i| PathBuf::from(&args[i + 1]));
+    let recognizer = if replaying {
+        None
+    } else if let Some(vad) = &multi_vad {
+        Some(asr::Engine::Offline(asr::load_offline(&model_dir, vad, 4)?))
+    } else {
+        Some(asr::Engine::Streaming(asr::load_recognizer(&model_dir, 4)?))
+    };
     let mut diarizer = if use_speakers {
         let path = speakers::find_model(&models).expect("no speaker model in ../models/speaker");
         Some(speakers::Diarizer::with_options(
@@ -102,7 +110,7 @@ fn main() -> anyhow::Result<()> {
             // Caption delay: audio time when a word first shows up minus when it was spoken.
             let mut partial_history: Vec<(f32, usize)> = Vec::new(); // (audio time, words shown)
             let stop = AtomicBool::new(false);
-            asr::run(recognizer.as_ref().unwrap(), rx, &stop, |c| {
+            asr::run_engine(recognizer.as_ref().unwrap(), rx, &stop, |c| {
                 if !c.is_final {
                     partial_history.push((c.end_secs, c.text.split_whitespace().count()));
                     return;

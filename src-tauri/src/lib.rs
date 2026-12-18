@@ -2,7 +2,9 @@ mod ai;
 // asr and speakers are public for examples/eval.rs.
 pub mod asr;
 mod audio;
+mod models;
 mod scenarios;
+mod screen;
 pub mod speakers;
 mod transcript;
 
@@ -34,6 +36,10 @@ const CAPTURE_SHORTCUT: &str = "ctrl+shift+KeyK";
 const ASK_SHORTCUT: &str = "super+shift+KeyJ";
 #[cfg(not(target_os = "macos"))]
 const ASK_SHORTCUT: &str = "ctrl+shift+KeyJ";
+#[cfg(target_os = "macos")]
+const PANIC_SHORTCUT: &str = "super+shift+KeyX";
+#[cfg(not(target_os = "macos"))]
+const PANIC_SHORTCUT: &str = "ctrl+shift+KeyX";
 
 /// Windows of the app: the caption overlay, the AI answer card and Settings.
 const WINDOWS: [&str; 3] = ["main", "assistant", "settings"];
@@ -86,6 +92,8 @@ struct AppState {
     pipelines: Mutex<Vec<Pipeline>>,
     transcript: Mutex<Option<SharedTranscript>>,
     click_through: AtomicBool,
+    /// Set by the panic button: everything is hidden until it is pressed again.
+    panicked: AtomicBool,
     /// Startup problems worth showing in the overlay (e.g. a taken hotkey).
     notices: Mutex<Vec<String>>,
 }
@@ -121,57 +129,136 @@ fn transcripts_dir(app: &AppHandle) -> PathBuf {
         .join("Live Captions")
 }
 
+/// Where a downloaded multilingual model goes.
+fn download_dir(app: &AppHandle) -> PathBuf {
+    app.path()
+        .app_data_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+        .join("models")
+}
+
+fn find_multi(app: &AppHandle) -> Option<(PathBuf, PathBuf)> {
+    model_search_dirs(app).iter().find_map(|d| asr::find_multi_model(d))
+}
+
+/// Loads the speech engine for the configured language (plus the speaker
+/// model once) on a background thread; status events tell the UI.
 fn load_models_in_background(app: AppHandle) {
     std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        *state.recognizer.lock().unwrap() = None;
         let searched = model_search_dirs(&app);
-        let Some(model_dir) = searched.iter().find_map(|d| asr::find_model_dir(d)) else {
-            let list: Vec<String> = searched.iter().map(|d| d.display().to_string()).collect();
-            log::error!("no model found in {list:?}");
-            set_status(
-                &app,
-                Status::Error {
-                    message: format!("No model found. Looked in: {}", list.join("; ")),
-                },
-            );
-            return;
-        };
-        let model = model_dir
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        set_status(&app, Status::Loading { model: model.clone() });
-
+        let multi = app.state::<ai::Ai>().config().speech_language == "multi";
         let threads = std::thread::available_parallelism()
             .map(|n| (n.get() / 2).clamp(1, 4) as i32)
             .unwrap_or(2);
-        let recognizer = match asr::load_recognizer(&model_dir, threads) {
-            Ok(r) => r,
+
+        let loaded = if multi {
+            match find_multi(&app) {
+                Some((model_dir, vad)) => {
+                    set_status(&app, Status::Loading { model: "Multilingual (Parakeet TDT v3)".into() });
+                    asr::load_offline(&model_dir, &vad, threads)
+                        .map(|e| (asr::Engine::Offline(e), "Multilingual · Parakeet TDT v3".to_string()))
+                }
+                None => Err(anyhow::anyhow!(
+                    "The Ukrainian / multilingual model isn't downloaded yet — open Settings → General"
+                )),
+            }
+        } else {
+            match searched.iter().find_map(|d| asr::find_model_dir(d)) {
+                Some(model_dir) => {
+                    let name = model_dir
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    set_status(&app, Status::Loading { model: name.clone() });
+                    asr::load_recognizer(&model_dir, threads).map(|r| (asr::Engine::Streaming(r), name))
+                }
+                None => {
+                    let list: Vec<String> = searched.iter().map(|d| d.display().to_string()).collect();
+                    Err(anyhow::anyhow!("No model found. Looked in: {}", list.join("; ")))
+                }
+            }
+        };
+        let (engine, model) = match loaded {
+            Ok(x) => x,
             Err(e) => {
                 log::error!("model load failed: {e:#}");
                 set_status(&app, Status::Error { message: format!("{e:#}") });
                 return;
             }
         };
-        let state = app.state::<AppState>();
-        *state.recognizer.lock().unwrap() = Some(Arc::new(recognizer));
+        *state.recognizer.lock().unwrap() = Some(Arc::new(engine));
 
         // Speaker identification is optional: missing model just disables it.
-        let extractor = searched
-            .iter()
-            .find_map(|d| speakers::find_model(d))
-            .and_then(|path| match speakers::load_extractor(&path) {
-                Ok(x) => Some(Arc::new(x)),
-                Err(e) => {
-                    log::warn!("speaker model not loaded: {e:#}");
-                    None
-                }
-            });
-        let has_speakers = extractor.is_some();
-        *state.speaker_extractor.lock().unwrap() = extractor;
+        if state.speaker_extractor.lock().unwrap().is_none() {
+            let extractor = searched
+                .iter()
+                .find_map(|d| speakers::find_model(d))
+                .and_then(|path| match speakers::load_extractor(&path) {
+                    Ok(x) => Some(Arc::new(x)),
+                    Err(e) => {
+                        log::warn!("speaker model not loaded: {e:#}");
+                        None
+                    }
+                });
+            *state.speaker_extractor.lock().unwrap() = extractor;
+        }
+        let has_speakers = state.speaker_extractor.lock().unwrap().is_some();
 
         log::info!("models ready: {model}, speakers: {has_speakers}, threads: {threads}");
         set_status(&app, Status::Ready { model, speakers: has_speakers });
     });
+}
+
+#[derive(Serialize)]
+struct SpeechModels {
+    language: String,
+    multi_installed: bool,
+    downloading: bool,
+    download_mb: u64,
+}
+
+#[tauri::command]
+fn speech_models(app: AppHandle, ai: State<ai::Ai>) -> SpeechModels {
+    SpeechModels {
+        language: ai.config().speech_language,
+        multi_installed: find_multi(&app).is_some(),
+        downloading: models::is_running(),
+        download_mb: models::APPROX_BYTES / 1_000_000,
+    }
+}
+
+#[tauri::command]
+fn download_multi_model(app: AppHandle) {
+    let dir = download_dir(&app);
+    let report_app = app.clone();
+    models::download_multi(dir, move |p| {
+        let done = matches!(p, models::Progress::Done);
+        let _ = report_app.emit("model-download", p);
+        if done && report_app.state::<ai::Ai>().config().speech_language == "multi" {
+            load_models_in_background(report_app.clone());
+        }
+    });
+}
+
+/// Switches the speech language: "en" (streaming English) or "multi".
+#[tauri::command]
+fn set_speech_language(app: AppHandle, state: State<AppState>, ai: State<ai::Ai>, language: String) -> Result<(), String> {
+    if language != "en" && language != "multi" {
+        return Err("unknown language".into());
+    }
+    let mut config = ai.config();
+    if config.speech_language == language {
+        return Ok(());
+    }
+    config.speech_language = language;
+    ai.set_config(config).map_err(|e| format!("{e:#}"))?;
+    let _ = app.emit("ai-config", ai.config());
+    stop_all(&state);
+    let _ = app.emit("panic", ()); // resets the overlay to "not running"
+    load_models_in_background(app.clone());
+    Ok(())
 }
 
 fn stop_all(state: &AppState) {
@@ -233,7 +320,7 @@ fn start_pipeline(
             transcript,
         } = opts;
 
-        asr::run(&recognizer, rx, &thread_stop, |c| {
+        asr::run_engine(&recognizer, rx, &thread_stop, |c| {
             if !c.is_final {
                 let _ = app.emit(
                     "caption",
@@ -488,6 +575,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let lock = MenuItem::with_id(app, "lock", "Lock / unlock overlay", true, Some("CmdOrCtrl+Shift+L"))?;
     let capture = MenuItem::with_id(app, "capture", "Start / stop captions", true, Some("CmdOrCtrl+Shift+K"))?;
     let ask = MenuItem::with_id(app, "ask", "Suggest a reply (AI)", true, Some("CmdOrCtrl+Shift+J"))?;
+    let panic = MenuItem::with_id(app, "panic", "Panic: stop and hide everything", true, Some("CmdOrCtrl+Shift+X"))?;
     let show = MenuItem::with_id(app, "show", "Show / hide overlay", true, None::<&str>)?;
     let folder = MenuItem::with_id(app, "folder", "Open transcripts folder", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings and scenarios…", true, None::<&str>)?;
@@ -496,7 +584,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let sep2 = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(
         app,
-        &[&lock, &capture, &ask, &sep, &show, &folder, &settings, &sep2, &quit],
+        &[&lock, &capture, &ask, &panic, &sep, &show, &folder, &settings, &sep2, &quit],
     )?;
 
     let mut tray = TrayIconBuilder::with_id("main")
@@ -512,6 +600,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 let _ = open_transcripts(app.clone(), app.state::<AppState>());
             }
             "ask" => ask_from_hotkey(app),
+            "panic" => panic_button(app),
             "settings" => show_settings(app),
             "quit" => app.exit(0),
             _ => {}
@@ -529,6 +618,33 @@ fn ask_from_hotkey(app: &AppHandle) {
     if let Err(e) = app.state::<ai::Ai>().ask_now(app) {
         let _ = app.emit("notice", format!("{e:#}"));
     }
+}
+
+/// Panic button: stop listening, abort the AI, wipe what is on screen and hide
+/// every window at once. Pressing it again brings the caption overlay back.
+fn panic_button(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if state.panicked.swap(true, Ordering::SeqCst) {
+        state.panicked.store(false, Ordering::SeqCst);
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.show();
+        }
+        return;
+    }
+    for label in WINDOWS {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.hide();
+        }
+    }
+    stop_all(&state);
+    app.state::<ai::Ai>().cancel();
+    let _ = app.emit("panic", ());
+    log::info!("panic button: captions stopped, windows hidden");
+}
+
+#[tauri::command]
+fn panic(app: AppHandle) {
+    panic_button(&app);
 }
 
 fn show_settings(app: &AppHandle) {
@@ -575,26 +691,26 @@ fn ai_set_config(app: AppHandle, ai: State<ai::Ai>, config: ai::Config) -> Resul
 }
 
 #[tauri::command]
-fn ai_key_status(ai: State<ai::Ai>) -> ai::KeyStatus {
-    ai.key_status()
+fn ai_key_status(ai: State<ai::Ai>, provider: ai::Provider) -> ai::KeyStatus {
+    ai.key_status(provider)
 }
 
 #[tauri::command]
-fn ai_set_key(ai: State<ai::Ai>, key: String) -> Result<ai::KeyStatus, String> {
-    ai.set_key(&key).map_err(|e| format!("{e:#}"))?;
-    Ok(ai.key_status())
+fn ai_set_key(ai: State<ai::Ai>, provider: ai::Provider, key: String) -> Result<ai::KeyStatus, String> {
+    ai.set_key(provider, &key).map_err(|e| format!("{e:#}"))?;
+    Ok(ai.key_status(provider))
 }
 
 #[tauri::command]
-fn ai_clear_key(ai: State<ai::Ai>) -> Result<ai::KeyStatus, String> {
-    ai.clear_key().map_err(|e| format!("{e:#}"))?;
-    Ok(ai.key_status())
+fn ai_clear_key(ai: State<ai::Ai>, provider: ai::Provider) -> Result<ai::KeyStatus, String> {
+    ai.clear_key(provider).map_err(|e| format!("{e:#}"))?;
+    Ok(ai.key_status(provider))
 }
 
-/// Validates the saved key against the free Models endpoint.
+/// Validates the saved key against the provider's free list-models endpoint.
 #[tauri::command]
-async fn ai_test_key(app: AppHandle) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || app.state::<ai::Ai>().test_key())
+async fn ai_test_key(app: AppHandle, provider: ai::Provider) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<ai::Ai>().test_key(provider))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("{e:#}"))
@@ -690,11 +806,13 @@ pub fn run() {
     let lock_shortcut: Shortcut = LOCK_SHORTCUT.parse().expect("valid shortcut");
     let capture_shortcut: Shortcut = CAPTURE_SHORTCUT.parse().expect("valid shortcut");
     let ask_shortcut: Shortcut = ASK_SHORTCUT.parse().expect("valid shortcut");
+    let panic_shortcut: Shortcut = PANIC_SHORTCUT.parse().expect("valid shortcut");
 
     let shortcuts = vec![
         (lock_shortcut, hotkey_label(LOCK_SHORTCUT)),
         (capture_shortcut, hotkey_label(CAPTURE_SHORTCUT)),
         (ask_shortcut, hotkey_label(ASK_SHORTCUT)),
+        (panic_shortcut, hotkey_label(PANIC_SHORTCUT)),
     ];
 
     tauri::Builder::default()
@@ -729,6 +847,8 @@ pub fn run() {
                         let _ = app.emit("toggle-capture", ());
                     } else if *shortcut == ask_shortcut {
                         ask_from_hotkey(app);
+                    } else if *shortcut == panic_shortcut {
+                        panic_button(app);
                     }
                 })
                 .build(),
@@ -772,6 +892,10 @@ pub fn run() {
             open_scenarios_folder,
             open_settings,
             open_url,
+            panic,
+            speech_models,
+            download_multi_model,
+            set_speech_language,
             quit
         ])
         // The answer card and Settings hide instead of closing, so they reopen instantly.

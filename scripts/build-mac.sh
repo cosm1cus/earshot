@@ -49,7 +49,7 @@ echo "node:  $(node --version)"
 bash "$root/scripts/download-models.sh"
 
 # 3. Build ---------------------------------------------------------------------
-npm ci
+npm install --prefer-offline --no-audit --no-fund
 npm run tauri build -- --bundles app,dmg
 
 bundle="$root/src-tauri/target/release/bundle"

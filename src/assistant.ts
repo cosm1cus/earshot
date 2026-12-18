@@ -10,6 +10,7 @@ interface Suggestion {
   done: boolean;
   error: string | null;
   cost: number | null;
+  screenshot: boolean;
 }
 
 const MODEL_NAMES: Record<string, string> = {
@@ -17,6 +18,7 @@ const MODEL_NAMES: Record<string, string> = {
   "claude-sonnet-5-5": "Sonnet 5.5",
   "claude-haiku-5-5": "Haiku 5.5",
 };
+const shortModel = (m: string) => MODEL_NAMES[m] ?? (m.length > 28 ? `${m.slice(0, 26)}…` : m);
 const IS_MAC = navigator.userAgent.includes("Mac");
 const HISTORY = 20;
 
@@ -74,7 +76,8 @@ function render() {
     answerEl.textContent = s.text;
   }
 
-  const parts = [MODEL_NAMES[s.model] ?? s.model];
+  const parts = [shortModel(s.model)];
+  if (s.screenshot) parts.push("with screen");
   if (s.cost !== null) parts.push(`$${s.cost < 0.01 ? s.cost.toFixed(4) : s.cost.toFixed(3)}`);
   if (!s.done && !s.error) parts.push("writing…");
   metaEl.textContent = parts.join(" · ");
@@ -93,6 +96,7 @@ function onAi(e: AiEvent) {
       done: false,
       error: null,
       cost: null,
+      screenshot: e.screenshot,
     });
     while (history.length > HISTORY) history.shift();
     shown = history.length - 1;
@@ -138,7 +142,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
   againBtn.addEventListener("click", () =>
     api.aiAskNow().catch((err) => {
-      history.push({ id: -Date.now(), question: null, scenario: null, model: "", text: "", done: true, error: String(err), cost: null });
+      history.push({ id: -Date.now(), question: null, scenario: null, model: "", text: "", done: true, error: String(err), cost: null, screenshot: false });
       shown = history.length - 1;
       render();
     }),
@@ -148,4 +152,9 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
 
   await api.on<AiEvent>("ai", onAi);
+  await api.on<null>("panic", () => {
+    history.length = 0;
+    shown = -1;
+    render();
+  });
 });

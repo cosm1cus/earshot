@@ -16,8 +16,10 @@ foreach ($tool in 'cargo', 'npm') {
 
 & (Join-Path $PSScriptRoot 'download-models.ps1')
 
-npm ci
-if ($LASTEXITCODE) { throw 'npm ci failed' }
+if (-not $env:CARGO_BUILD_JOBS) { $env:CARGO_BUILD_JOBS = '4' }  # leave CPU for other work
+# Installs only what changed (npm ci would wipe and reinstall node_modules every time).
+npm install --prefer-offline --no-audit --no-fund
+if ($LASTEXITCODE) { throw 'npm install failed' }
 npm run tauri build -- --bundles nsis
 if ($LASTEXITCODE) { throw 'tauri build failed' }
 

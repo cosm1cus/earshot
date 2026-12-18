@@ -32,8 +32,17 @@ export interface StartInfo {
   speakers: boolean;
 }
 
+export type Provider = "anthropic" | "openai" | "gemini";
+
 export interface AiConfig {
+  provider: Provider;
   model: string;
+  openai_base_url: string;
+  openai_model: string;
+  gemini_base_url: string;
+  gemini_model: string;
+  screenshot: "off" | "manual" | "always";
+  speech_language: "en" | "multi";
   mode: "manual" | "auto";
   length: "brief" | "detailed";
   language: "auto" | "en" | "uk";
@@ -56,9 +65,9 @@ export interface Usage {
 }
 
 export type AiEvent =
-  | { kind: "start"; id: number; trigger: "manual" | "question"; question: string | null; scenario: string | null; model: string }
+  | { kind: "start"; id: number; trigger: "manual" | "question"; question: string | null; scenario: string | null; model: string; screenshot: boolean }
   | { kind: "delta"; id: number; text: string }
-  | { kind: "done"; id: number; usage: Usage; cost_usd: number }
+  | { kind: "done"; id: number; usage: Usage; cost_usd: number | null }
   | { kind: "error"; id: number; message: string };
 
 export interface ScenarioInfo {
@@ -81,10 +90,11 @@ export interface Api {
   // AI assistant
   aiGetConfig(): Promise<AiConfig>;
   aiSetConfig(config: AiConfig): Promise<void>;
-  aiKeyStatus(): Promise<KeyStatus>;
-  aiSetKey(key: string): Promise<KeyStatus>;
-  aiClearKey(): Promise<KeyStatus>;
-  aiTestKey(): Promise<void>;
+  aiKeyStatus(provider: Provider): Promise<KeyStatus>;
+  aiSetKey(provider: Provider, key: string): Promise<KeyStatus>;
+  aiClearKey(provider: Provider): Promise<KeyStatus>;
+  aiTestKey(provider: Provider): Promise<void>;
+  panic(): Promise<void>;
   aiAskNow(): Promise<void>;
   aiUsage(): Promise<Usage>;
   // Scenarios
@@ -115,10 +125,11 @@ const tauriApi: Api = {
   },
   aiGetConfig: () => tauriInvoke<AiConfig>("ai_get_config"),
   aiSetConfig: (config) => tauriInvoke("ai_set_config", { config }),
-  aiKeyStatus: () => tauriInvoke<KeyStatus>("ai_key_status"),
-  aiSetKey: (key) => tauriInvoke<KeyStatus>("ai_set_key", { key }),
-  aiClearKey: () => tauriInvoke<KeyStatus>("ai_clear_key"),
-  aiTestKey: () => tauriInvoke("ai_test_key"),
+  aiKeyStatus: (provider) => tauriInvoke<KeyStatus>("ai_key_status", { provider }),
+  aiSetKey: (provider, key) => tauriInvoke<KeyStatus>("ai_set_key", { provider, key }),
+  aiClearKey: (provider) => tauriInvoke<KeyStatus>("ai_clear_key", { provider }),
+  aiTestKey: (provider) => tauriInvoke("ai_test_key", { provider }),
+  panic: () => tauriInvoke("panic"),
   aiAskNow: () => tauriInvoke("ai_ask_now"),
   aiUsage: () => tauriInvoke<Usage>("ai_usage"),
   scenariosList: () => tauriInvoke<ScenarioInfo[]>("scenarios_list"),
@@ -156,14 +167,25 @@ function demoApi(): Api {
   }, 900);
 
   let config: AiConfig = {
+    provider: "anthropic",
     model: "claude-opus-5-5",
+    openai_base_url: "https://api.openai.com/v1",
+    openai_model: "",
+    gemini_base_url: "https://generativelanguage.googleapis.com/v1beta",
+    gemini_model: "",
+    screenshot: "manual",
+    speech_language: "en",
     mode: "manual",
     length: "brief",
     language: "auto",
     scenario: "Sales call",
     hide_from_capture: true,
   };
-  let key: KeyStatus = { present: false, hint: null };
+  const keys: Record<Provider, KeyStatus> = {
+    anthropic: { present: false, hint: null },
+    openai: { present: false, hint: null },
+    gemini: { present: false, hint: null },
+  };
   const usage: Usage = { requests: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 0 };
   const scenarios = new Map<string, string>([
     ["Job interview", "# Goal\nInterview for a Senior Product Manager role.\n\n# About me\n- 7 years in product.\n"],
@@ -197,7 +219,7 @@ function demoApi(): Api {
 
   const streamAnswer = (question: string | null) => {
     const id = ++askId;
-    emit("ai", { kind: "start", id, trigger: question ? "question" : "manual", question, scenario: config.scenario, model: config.model });
+    emit("ai", { kind: "start", id, trigger: question ? "question" : "manual", question, scenario: config.scenario, model: config.model, screenshot: !question });
     const words = DEMO_ANSWER.split(" ");
     words.forEach((w, i) =>
       setTimeout(() => emit("ai", { kind: "delta", id, text: (i ? " " : "") + w }), 500 + 60 * i),
@@ -247,16 +269,17 @@ function demoApi(): Api {
       config = { ...c };
       emit("ai-config", config);
     },
-    aiKeyStatus: async () => key,
-    aiSetKey: async (k) => {
-      if (!k.startsWith("sk-ant-")) throw "This doesn't look like an Anthropic API key (it starts with sk-ant-)";
-      key = { present: true, hint: `${k.slice(0, 7)}…${k.slice(-4)}` };
-      return key;
+    aiKeyStatus: async (p) => keys[p],
+    aiSetKey: async (p, k) => {
+      if (p === "anthropic" && !k.startsWith("sk-ant-")) throw "An Anthropic API key starts with sk-ant-";
+      keys[p] = { present: true, hint: `${k.slice(0, 6)}…${k.slice(-4)}` };
+      return keys[p];
     },
-    aiClearKey: async () => (key = { present: false, hint: null }),
-    aiTestKey: async () => {
-      if (!key.present) throw "No API key saved";
+    aiClearKey: async (p) => (keys[p] = { present: false, hint: null }),
+    aiTestKey: async (p) => {
+      if (!keys[p].present) throw "No API key saved";
     },
+    panic: async () => emit("panic", null),
     aiAskNow: async () => streamAnswer(null),
     aiUsage: async () => ({ ...usage }),
     scenariosList: async () =>
