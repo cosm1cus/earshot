@@ -74,12 +74,18 @@ jobs:
         working-directory: src-tauri
         run: cargo about generate --locked about.hbs -o ../THIRD-PARTY-NOTICES.html
 
+      # One flat folder, so the release step finds every file at the top level.
+      - name: Collect
+        run: |
+          mkdir out
+          cp ${{ matrix.files }} out/
+          if [ -f THIRD-PARTY-NOTICES.html ]; then cp THIRD-PARTY-NOTICES.html out/; fi
+          ls -l out
+
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.bundle }}
-          path: |
-            ${{ matrix.files }}
-            THIRD-PARTY-NOTICES.html
+          path: out/*
           if-no-files-found: error
 
   publish:
@@ -95,9 +101,22 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: sha256sum *.exe *.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Release notes from CHANGELOG.md
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          awk -v v="$v" '/^## /{ if (f) exit; f = ($2 == v); next } f' CHANGELOG.md > notes.md
+          cat >> notes.md <<'EOF'
+
+          ### Install
+          - **Windows 10 / 11:** run the `.exe` (per-user, no admin rights). It isn't code-signed yet: SmartScreen → *More info → Run anyway*.
+          - **macOS 14.2+ (Apple Silicon):** open the `.dmg` and drag Earshot to Applications. It isn't notarized yet: right-click → *Open* the first time.
+
+          The SHA-256 of every file is in `SHA256SUMS.txt`.
+          EOF
+          cat notes.md
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/*.exe dist/*.dmg dist/SHA256SUMS.txt dist/THIRD-PARTY-NOTICES.html \
-            --title "Earshot ${GITHUB_REF_NAME#v}" --generate-notes
+            --title "Earshot ${GITHUB_REF_NAME#v}" --notes-file notes.md
