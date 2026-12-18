@@ -60,11 +60,11 @@ jobs:
           cache-on-failure: true
       # sherpa-onnx's build script downloads its static libraries into target/sherpa-onnx-prebuilt,
       # which rust-cache prunes while keeping the build script's result: forget that result, so the
-      # libraries are downloaded again (a few seconds).
+      # libraries are downloaded again (a few seconds). Both cargo build-dir layouts.
       - name: Re-run sherpa-onnx's build script
         shell: bash
         working-directory: src-tauri
-        run: rm -rf target/*/build/sherpa-onnx-sys-* target/*/.fingerprint/sherpa-onnx-sys-*
+        run: rm -rf target/*/build/sherpa-onnx-sys target/*/build/sherpa-onnx-sys-* target/*/.fingerprint/sherpa-onnx-sys-*
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about
