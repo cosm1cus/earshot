@@ -59,12 +59,12 @@ jobs:
           key: release-v2
           cache-on-failure: true
       # sherpa-onnx's build script downloads its static libraries into target/sherpa-onnx-prebuilt,
-      # which rust-cache prunes while keeping the build script's output: cache that folder too.
-      # (Listed after rust-cache, so it is saved before rust-cache cleans the target dir.)
-      - uses: actions/cache@v6
-        with:
-          path: src-tauri/target/sherpa-onnx-prebuilt
-          key: sherpa-onnx-prebuilt-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+      # which rust-cache prunes while keeping the build script's result: forget that result, so the
+      # libraries are downloaded again (a few seconds).
+      - name: Re-run sherpa-onnx's build script
+        shell: bash
+        working-directory: src-tauri
+        run: rm -rf target/*/build/sherpa-onnx-sys-* target/*/.fingerprint/sherpa-onnx-sys-*
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about
