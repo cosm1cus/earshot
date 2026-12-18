@@ -10,6 +10,9 @@ on:
 permissions:
   contents: write
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   build:
     strategy:
@@ -49,9 +52,12 @@ jobs:
       - run: bash scripts/download-models.sh
 
       - uses: dtolnay/rust-toolchain@stable
+      # Release-profile dependencies, kept apart from CI's debug ones.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          key: release
+          cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about
