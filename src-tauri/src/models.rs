@@ -92,3 +92,27 @@ fn run(models_dir: &Path, report: &dyn Fn(Progress)) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Real download (~673 MB) into $LC_DOWNLOAD_DIR:
+    /// LC_DOWNLOAD_DIR=... cargo test --profile fast download_multi_real -- --ignored --nocapture
+    #[test]
+    #[ignore = "downloads ~673 MB"]
+    fn download_multi_real() {
+        let dir = PathBuf::from(std::env::var("LC_DOWNLOAD_DIR").expect("set LC_DOWNLOAD_DIR"));
+        let t = Instant::now();
+        run(&dir, &|p| {
+            if let Progress::Running { done, .. } = p {
+                if done % 100_000_000 < 3_000_000 {
+                    println!("{} MB", done / 1_000_000);
+                }
+            }
+        })
+        .unwrap();
+        println!("done in {:.0}s", t.elapsed().as_secs_f32());
+        assert!(crate::asr::find_multi_model(&dir).is_some());
+    }
+}

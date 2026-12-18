@@ -70,6 +70,18 @@ export type AiEvent =
   | { kind: "done"; id: number; usage: Usage; cost_usd: number | null }
   | { kind: "error"; id: number; message: string };
 
+export interface SpeechModels {
+  language: "en" | "multi";
+  multi_installed: boolean;
+  downloading: boolean;
+  download_mb: number;
+}
+
+export type DownloadProgress =
+  | { state: "running"; done: number; total: number }
+  | { state: "done" }
+  | { state: "error"; message: string };
+
 export interface ScenarioInfo {
   name: string;
   modified: number;
@@ -106,6 +118,10 @@ export interface Api {
   openScenariosFolder(): Promise<void>;
   openSettings(): Promise<void>;
   openUrl(url: string): Promise<void>;
+  // Speech models
+  speechModels(): Promise<SpeechModels>;
+  downloadMultiModel(): Promise<void>;
+  setSpeechLanguage(language: "en" | "multi"): Promise<void>;
 }
 
 const inTauri = "__TAURI_INTERNALS__" in window;
@@ -140,6 +156,9 @@ const tauriApi: Api = {
   openScenariosFolder: () => tauriInvoke("open_scenarios_folder"),
   openSettings: () => tauriInvoke("open_settings"),
   openUrl: (url) => tauriInvoke("open_url", { url }),
+  speechModels: () => tauriInvoke<SpeechModels>("speech_models"),
+  downloadMultiModel: () => tauriInvoke("download_multi_model"),
+  setSpeechLanguage: (language) => tauriInvoke("set_speech_language", { language }),
 };
 
 /* ------------------------------------------------------------------ demo -- */
@@ -192,6 +211,7 @@ function demoApi(): Api {
     ["Sales call", "# Goal\nDiscovery call with a retail chain. Book a demo.\n\n# Key facts\n- Pilot: 8 weeks, fixed price.\n"],
   ]);
   let askId = 0;
+  let multiInstalled = false;
 
   const play = (speakers: boolean) => {
     let line = 0;
@@ -295,6 +315,23 @@ function demoApi(): Api {
     openScenariosFolder: async () => {},
     openSettings: async () => void window.open("/settings.html", "_blank"),
     openUrl: async (url) => void window.open(url, "_blank"),
+    speechModels: async () => ({ language: config.speech_language, multi_installed: multiInstalled, downloading: false, download_mb: 673 }),
+    downloadMultiModel: async () => {
+      let done = 0;
+      const total = 673_000_000;
+      const t = window.setInterval(() => {
+        done = Math.min(total, done + 60_000_000);
+        emit("model-download", done < total ? { state: "running", done, total } : { state: "done" });
+        if (done >= total) {
+          multiInstalled = true;
+          clearInterval(t);
+        }
+      }, 250);
+    },
+    setSpeechLanguage: async (language) => {
+      config = { ...config, speech_language: language };
+      emit("ai-config", config);
+    },
   };
 }
 

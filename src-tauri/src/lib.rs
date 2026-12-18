@@ -790,7 +790,13 @@ fn open_settings(app: AppHandle) {
 #[tauri::command]
 fn open_url(app: AppHandle, url: String) -> Result<(), String> {
     // Only the pages the Settings window links to.
-    if !url.starts_with("https://platform.claude.com/") && !url.starts_with("https://console.anthropic.com/") {
+    const ALLOWED: [&str; 4] = [
+        "https://platform.claude.com/",
+        "https://console.anthropic.com/",
+        "https://platform.openai.com/",
+        "https://aistudio.google.com/",
+    ];
+    if !ALLOWED.iter().any(|p| url.starts_with(p)) {
         return Err("blocked".into());
     }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())

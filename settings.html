@@ -22,8 +22,17 @@
         <p class="lead">Suggests what to say during a call, using the live transcript and your active scenario.</p>
 
         <div class="card">
+          <h2>Provider</h2>
+          <div class="segmented provider" role="radiogroup" aria-label="AI provider">
+            <button data-provider="anthropic" role="radio">Anthropic Claude</button>
+            <button data-provider="openai" role="radio">OpenAI / compatible</button>
+            <button data-provider="gemini" role="radio">Google Gemini</button>
+          </div>
+        </div>
+
+        <div class="card">
           <div class="card-head">
-            <h2><i data-icon="key"></i>Anthropic API key</h2>
+            <h2><i data-icon="key"></i><span id="key-title">Anthropic API key</span></h2>
             <span id="key-state" class="badge"></span>
           </div>
           <div class="key-row">
@@ -36,10 +45,46 @@
             <button id="key-remove" class="btn ghost danger">Remove</button>
           </div>
           <p class="help">
-            Create a key at <a href="#" id="key-link">platform.claude.com → API keys</a>. It is stored in
-            <span class="os-store">the system credential store</span> and only ever sent to Anthropic.
+            <span id="key-where"></span> It is stored in
+            <span class="os-store">the system credential store</span> and only ever sent to <span id="key-sent-to">Anthropic</span>.
           </p>
           <p id="key-msg" class="msg" hidden></p>
+        </div>
+
+        <div class="card" id="model-anthropic">
+          <h2>Model</h2>
+          <div class="options" role="radiogroup" aria-label="Model">
+            <label class="option">
+              <input type="radio" name="model" value="claude-opus-5-5" />
+              <span><b>Claude Opus 5.5</b><small>Best answers. About $0.01–0.02 per suggestion.</small></span>
+            </label>
+            <label class="option">
+              <input type="radio" name="model" value="claude-sonnet-5-5" />
+              <span><b>Claude Sonnet 5.5</b><small>Balanced quality and speed. About half the cost of Opus.</small></span>
+            </label>
+            <label class="option">
+              <input type="radio" name="model" value="claude-haiku-5-5" />
+              <span><b>Claude Haiku 5.5</b><small>Fastest and cheapest — well under $0.001 per suggestion.</small></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card" id="model-openai" hidden>
+          <h2>Endpoint and model</h2>
+          <div class="fields">
+            <label>Base URL<input id="openai-url" type="text" spellcheck="false" placeholder="https://api.openai.com/v1" /></label>
+            <label>Model<input id="openai-model" type="text" spellcheck="false" placeholder="model id from your provider" /></label>
+          </div>
+          <p class="help">Works with OpenAI and any OpenAI-compatible API (Azure OpenAI, OpenRouter, Groq, LM Studio, Ollama…): set its base URL. A local server may not need a key. Screenshots need a vision-capable model.</p>
+        </div>
+
+        <div class="card" id="model-gemini" hidden>
+          <h2>Endpoint and model</h2>
+          <div class="fields">
+            <label>Base URL<input id="gemini-url" type="text" spellcheck="false" placeholder="https://generativelanguage.googleapis.com/v1beta" /></label>
+            <label>Model<input id="gemini-model" type="text" spellcheck="false" placeholder="model id, e.g. from AI Studio" /></label>
+          </div>
+          <p class="help">Google Gemini API (AI Studio key). Use the model id exactly as Google lists it.</p>
         </div>
 
         <div class="card">
@@ -57,21 +102,22 @@
         </div>
 
         <div class="card">
-          <h2>Model</h2>
-          <div class="options" role="radiogroup" aria-label="Model">
+          <h2>Screen context</h2>
+          <div class="options" role="radiogroup" aria-label="Screenshot">
             <label class="option">
-              <input type="radio" name="model" value="claude-opus-5-5" />
-              <span><b>Claude Opus 5.5</b><small>Best answers. About $0.01–0.02 per suggestion.</small></span>
+              <input type="radio" name="screenshot" value="off" />
+              <span><b>Off</b><small>Only the transcript is sent.</small></span>
             </label>
             <label class="option">
-              <input type="radio" name="model" value="claude-sonnet-5-5" />
-              <span><b>Claude Sonnet 5.5</b><small>Balanced quality and speed. About half the cost of Opus.</small></span>
+              <input type="radio" name="screenshot" value="manual" />
+              <span><b>When I ask</b><small>Attach a screenshot of the screen under the mouse when you press <em>Ask AI</em> — e.g. a question or code shown on screen. Adds ~1.5k input tokens.</small></span>
             </label>
             <label class="option">
-              <input type="radio" name="model" value="claude-haiku-5-5" />
-              <span><b>Claude Haiku 5.5</b><small>Fastest and cheapest — well under $0.001 per suggestion.</small></span>
+              <input type="radio" name="screenshot" value="always" />
+              <span><b>Always</b><small>Also on automatic suggestions. Costs more.</small></span>
             </label>
           </div>
+          <p class="help">Live Captions' own windows never appear in the screenshot.<span class="mac-only"> On macOS allow Screen Recording for Live Captions.</span></p>
         </div>
 
         <div class="card grid2">
@@ -99,7 +145,7 @@
             <div><b id="u-in">0</b><span>input tokens</span></div>
             <div><b id="u-cache">0</b><span>from cache</span></div>
             <div><b id="u-out">0</b><span>output tokens</span></div>
-            <div><b id="u-cost">$0.00</b><span>estimated cost</span></div>
+            <div><b id="u-cost">$0.00</b><span id="u-cost-label">estimated cost (Claude)</span></div>
           </div>
         </div>
       </section>
@@ -136,6 +182,24 @@
       <section class="page" id="tab-general" hidden>
         <h1>General</h1>
         <div class="card">
+          <h2>Speech language</h2>
+          <div class="options" role="radiogroup" aria-label="Speech language">
+            <label class="option">
+              <input type="radio" name="speech" value="en" />
+              <span><b>English</b><small>Streaming model, lowest delay. Built in.</small></span>
+            </label>
+            <label class="option">
+              <input type="radio" name="speech" value="multi" />
+              <span><b>Українська + 24 languages</b><small>Ukrainian, English, Polish, German, French, Spanish and more — detected automatically, even mixed in one call. Slightly more CPU.</small></span>
+            </label>
+          </div>
+          <div id="dl-row" class="dl-row" hidden>
+            <span id="dl-text"></span>
+            <div class="progress-bar"><i id="dl-bar"></i></div>
+            <button id="dl-btn" class="btn primary small">Download</button>
+          </div>
+        </div>
+        <div class="card">
           <label class="toggle-row">
             <span>
               <b><i data-icon="eyeOff"></i>Hide from screen sharing</b>
@@ -150,6 +214,7 @@
             <tr><td>Suggest a reply</td><td><kbd class="hk-j"></kbd></td></tr>
             <tr><td>Start / stop captions</td><td><kbd class="hk-k"></kbd></td></tr>
             <tr><td>Click-through on / off</td><td><kbd class="hk-l"></kbd></td></tr>
+            <tr><td>Panic: stop and hide everything (again: show)</td><td><kbd class="hk-x"></kbd></td></tr>
           </table>
         </div>
       </section>

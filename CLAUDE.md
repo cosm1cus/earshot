@@ -25,7 +25,10 @@ the model's own endpoint reset swallowed words, so it is only used after 2.4 s o
 `speakers.rs` labels voices with TitaNet Small embeddings (online clustering, line splitting at voice
 changes, new speaker after 3 confirming lines). `lib.rs` wires commands, tray, hotkeys, plugins
 (single-instance, window-state, log, opener, global-shortcut). Frontend: `src/main.ts`, `src/styles.css`.
-`ai.rs` calls the Claude API over raw HTTP (no Rust SDK; streaming SSE, key in the OS keychain via `keyring`,
+Multilingual engine (`asr.rs` `run_offline`): Parakeet TDT 0.6B v3 offline + Silero VAD pseudo-streaming with AGC,
+downloaded in-app (`models.rs`) into `<app data>/models/parakeet-tdt-0.6b-v3`; switch in Settings → General.
+`screen.rs` (xcap) adds a screenshot to AI requests; panic button `Ctrl/Cmd+Shift+X` in `lib.rs`.
+`ai.rs` speaks Anthropic, OpenAI(-compatible) and Gemini; it calls the Claude API over raw HTTP (no Rust SDK; streaming SSE, key in the OS keychain via `keyring`,
 manual by default, auto only on others' questions with cooldown and `SKIP`), `scenarios.rs` manages the
 Markdown scenarios. Three windows (`index.html` overlay, `assistant.html` answer card, `settings.html`), all
 content-protected (hidden from screen sharing). `npm run dev` previews every window with a demo backend (`src/api.ts`).

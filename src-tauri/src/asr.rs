@@ -371,6 +371,8 @@ pub fn run_engine(engine: &Engine, rx: Receiver<AudioChunk>, stop: &AtomicBool, 
 const PARTIAL_EVERY_SECS: f32 = 0.8;
 /// Audio kept before the VAD's speech start for the live text.
 const PRE_ROLL_SECS: f32 = 0.35;
+/// Audio added before each VAD segment for the final decode.
+const SEGMENT_PAD_SECS: f32 = 0.25;
 const VAD_WINDOW: usize = 512;
 
 /// Automatic gain: brings quiet speakers up to a level the VAD and model
@@ -488,9 +490,13 @@ pub fn run_offline(engine: &OfflineEngine, rx: Receiver<AudioChunk>, stop: &Atom
         // Finished phrases.
         while !vad.is_empty() {
             let Some(segment) = vad.front() else { break };
-            let audio = segment.samples().to_vec();
-            let start = segment.start() as f32 / ASR_SAMPLE_RATE as f32;
+            let seg_start = segment.start() as f32 / ASR_SAMPLE_RATE as f32;
+            let seg_end = seg_start + segment.n() as f32 / ASR_SAMPLE_RATE as f32;
             vad.pop();
+            // The VAD can clip a short first syllable ("У …"); decode a little
+            // audio before the segment too.
+            let start = (seg_start - SEGMENT_PAD_SECS).max(history.start_secs());
+            let audio = history.slice(start, seg_end);
             if let Some(r) = engine.decode(&audio) {
                 let text = r.text.trim().to_string();
                 if !text.is_empty() {
