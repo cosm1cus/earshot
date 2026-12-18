@@ -288,6 +288,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   renderKey(await api.aiKeyStatus(config.provider));
   renderUsage(await api.aiUsage());
   await loadScenarios();
+  const initialTab = new URLSearchParams(location.search).get("tab");
+  if (initialTab) showTab(initialTab);
 
   // AI settings
   document.querySelectorAll<HTMLInputElement>('input[name="mode"]').forEach((r) =>

@@ -1,0 +1,154 @@
+<!doctype html>
+<!-- README hero image: the real overlay and answer card (demo mode) over a stand-in video call.
+     Render: npm run dev, then scripts/docs/screenshots.ps1 -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Live Captions — hero</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 1720px;
+        height: 940px;
+        overflow: hidden;
+        font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+        background: radial-gradient(900px 500px at 15% 10%, #3b3f73 0%, transparent 60%),
+          radial-gradient(900px 600px at 90% 100%, #2d1b4e 0%, transparent 60%), #0d0f17;
+      }
+
+      .call {
+        position: absolute;
+        left: 90px;
+        top: 70px;
+        width: 1180px;
+        height: 760px;
+        border-radius: 18px;
+        background: #12131a;
+        box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+        overflow: hidden;
+      }
+
+      .titlebar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 44px;
+        padding: 0 16px;
+        color: rgba(255, 255, 255, 0.6);
+        font-size: 14px;
+        font-weight: 600;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      }
+
+      .titlebar i {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: #3a3b45;
+      }
+
+      .titlebar span {
+        margin-left: 10px;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        padding: 14px;
+        height: calc(100% - 44px - 70px);
+      }
+
+      .tile {
+        position: relative;
+        display: grid;
+        place-items: center;
+        border-radius: 14px;
+        background: linear-gradient(160deg, #1d2030, #161722);
+      }
+
+      .tile.talking {
+        box-shadow: inset 0 0 0 3px #34d399;
+      }
+
+      .avatar {
+        display: grid;
+        place-items: center;
+        width: 112px;
+        height: 112px;
+        border-radius: 50%;
+        color: #fff;
+        font-size: 40px;
+        font-weight: 700;
+      }
+
+      .name {
+        position: absolute;
+        left: 14px;
+        bottom: 12px;
+        padding: 4px 10px;
+        border-radius: 8px;
+        color: #fff;
+        font-size: 14px;
+        font-weight: 600;
+        background: rgba(0, 0, 0, 0.45);
+      }
+
+      .controls {
+        display: flex;
+        justify-content: center;
+        gap: 14px;
+        height: 70px;
+        align-items: center;
+      }
+
+      .controls i {
+        width: 46px;
+        height: 46px;
+        border-radius: 50%;
+        background: #262836;
+      }
+
+      .controls i.end {
+        width: 64px;
+        border-radius: 23px;
+        background: #e5484d;
+      }
+
+      iframe {
+        position: absolute;
+        border: 0;
+        background: transparent;
+      }
+
+      #overlay {
+        left: 180px;
+        top: 590px;
+        width: 1000px;
+        height: 200px;
+      }
+
+      #assistant {
+        left: 1150px;
+        top: 160px;
+        width: 520px;
+        height: 250px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="call">
+      <div class="titlebar"><i></i><i></i><i></i><span>Quarterly review</span></div>
+      <div class="grid">
+        <div class="tile talking"><div class="avatar" style="background: linear-gradient(135deg, #6366f1, #8b5cf6)">A</div><span class="name">Anna</span></div>
+        <div class="tile"><div class="avatar" style="background: linear-gradient(135deg, #0ea5e9, #22d3ee)">M</div><span class="name">Mark</span></div>
+        <div class="tile"><div class="avatar" style="background: linear-gradient(135deg, #f59e0b, #f97316)">P</div><span class="name">Priya</span></div>
+        <div class="tile"><div class="avatar" style="background: linear-gradient(135deg, #10b981, #34d399)">Y</div><span class="name">You</span></div>
+      </div>
+      <div class="controls"><i></i><i></i><i></i><i class="end"></i></div>
+    </div>
+    <iframe id="overlay" src="/index.html?bare&autostart" allowtransparency="true"></iframe>
+    <iframe id="assistant" src="/assistant.html?bare&demo-answer" allowtransparency="true"></iframe>
+  </body>
+</html>

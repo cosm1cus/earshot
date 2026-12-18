@@ -116,7 +116,7 @@ function onAi(e: AiEvent) {
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
-  document.body.classList.toggle("demo", isDemo);
+  document.body.classList.toggle("demo", isDemo && !new URLSearchParams(location.search).has("bare"));
   hydrateIcons();
   render();
 

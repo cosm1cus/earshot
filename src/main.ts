@@ -270,7 +270,7 @@ function onClickThrough(locked: boolean) {
 
 window.addEventListener("DOMContentLoaded", async () => {
   // Browser preview (npm run dev): fake desktop behind the overlay, scripted captions.
-  document.body.classList.toggle("demo", isDemo);
+  document.body.classList.toggle("demo", isDemo && !new URLSearchParams(location.search).has("bare"));
   hydrateIcons();
   lockBadge.querySelector("span")!.innerHTML = `Click-through on · ${hotkey("L")} to unlock`;
   $<HTMLButtonElement>("lock").title = `Click-through mode (${hotkeyText("L")} to unlock)`;

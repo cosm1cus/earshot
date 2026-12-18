@@ -1,116 +1,196 @@
-# Live Captions
+<p align="center">
+  <img src="src-tauri/icons/128x128@2x.png" width="96" alt="Live Captions icon">
+</p>
 
-Живі субтитри поверх усіх вікон для дзвінків, відео й будь-якого звуку на комп'ютері —
-англійською (потокова модель) або **українською та ще 24 мовами** (автовизначення мови).
-Windows 10/11 і macOS 14.2+ (Apple Silicon). Розпізнавання повністю локальне: звук нікуди не відправляється.
+<h1 align="center">Live Captions</h1>
 
-- субтитри з затримкою ~0.5 с, з пунктуацією та великими літерами;
-- **Speakers** — підписи `Speaker 1`, `Speaker 2`… за голосом;
-- **Save .txt** — транскрипт кожної сесії в `Documents/Live Captions/`;
-- клік крізь оверлей, гарячі клавіші, іконка в треї / рядку меню;
-- **невидимий на демонстрації екрана** (Zoom, Teams, Meet, скріншоти, запис) — ти бачиш, інші ні;
-- **AI-підказки відповідей** (Claude, OpenAI/сумісні, Gemini) на основі розмови, твого **сценарію** і, за бажання, **скріншота екрана**;
-- **кнопка паніки** `Ctrl+Shift+X` (`⌘⇧X`): миттєво зупиняє все, стирає текст і ховає всі вікна (ще раз — повертає оверлей).
+<p align="center">
+  <b>Live subtitles for calls, videos and anything else your computer plays.</b><br>
+  English or Ukrainian (and 24 more languages), who said what, and AI reply suggestions. Speech recognition runs on your computer.
+</p>
 
-## AI-підказки і сценарії
-1. Шестерня на панелі (або трей → *Settings and scenarios…*) → **AI assistant** → обери провайдера
-   (Anthropic Claude, OpenAI або будь-який OpenAI-сумісний endpoint — Azure, OpenRouter, Groq, LM Studio, Ollama —
-   чи Google Gemini) → встав ключ → *Save key*. Ключі зберігаються у Windows Credential Manager / macOS Keychain.
-   Для OpenAI/Gemini вкажи назву моделі (і base URL для сумісних сервісів).
-2. **Scenarios** → *New*: опиши мету розмови, себе, ключові факти, стиль відповіді, чого уникати → *Use for answers*.
-   Сценарії — звичайні `.md` у `Documents/Live Captions/Scenarios`, їх може бути скільки завгодно.
-3. Під час дзвінка: **✨ Ask AI** або `Ctrl+Shift+J` (`⌘⇧J`) — підказка з'явиться в окремій картці.
+<p align="center">
+  <img src="https://img.shields.io/badge/version-1.0.0-8b5cf6" alt="Version 1.0.0">
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-27272a?logo=windows&logoColor=white" alt="Windows 10 / 11 x64">
+  <img src="https://img.shields.io/badge/macOS-14.2%2B%20Apple%20Silicon-27272a?logo=apple&logoColor=white" alt="macOS 14.2+ Apple Silicon">
+  <img src="https://img.shields.io/badge/Rust-2024-27272a?logo=rust&logoColor=white" alt="Rust 2024">
+  <img src="https://img.shields.io/badge/Tauri-2-27272a?logo=tauri&logoColor=white" alt="Tauri 2">
+  <img src="https://img.shields.io/badge/speech-on%20device-27272a" alt="Speech recognition on device">
+</p>
 
-Щоб не палити токени: за замовчуванням ШІ працює **лише на запит**. Режим *Automatically on questions* відповідає
-тільки на запитання інших людей (не на твої слова), не частіше ніж раз на 20 с, і мовчить, якщо питання не до тебе.
-У запит іде лише остання частина розмови, сценарій кешується, відповіді короткі; витрати видно в Settings.
-Модель на вибір: Opus 5.5 (найкращі відповіді), Sonnet 5.5, Haiku 5.5 (найдешевша і найшвидша).
-**Screen context**: додати скріншот екрана під курсором (вимкнено / лише коли питаєш / завжди) — щоб ШІ бачив,
-наприклад, питання чи код на екрані; вікна Live Captions на скріншот не потрапляють.
+<p align="center">
+  <img src="docs/images/hero.png" width="860" alt="The caption overlay and a suggested reply over a video call">
+</p>
 
-## Українська мова
-Settings → **General → Speech language → Українська + 24 languages** → *Download* (одноразово ~673 МБ).
-Модель NVIDIA Parakeet TDT 0.6B v3 сама визначає мову (українська, англійська, польська, німецька…, навіть упереміш).
-Тест на українському FLEURS: WER ~7% через живий конвеєр; затримка ~0.5 с.
+## Highlights
 
-## Встановлення
+- **Captions in about half a second.** A streaming NVIDIA Nemotron model writes English with punctuation and
+  capitals, on the CPU, about 5× faster than real time. No audio leaves the computer.
+- **Ukrainian and 24 more languages.** Switch to NVIDIA Parakeet TDT v3 in Settings (a one-time 673 MB
+  download). It detects the language by itself, even when people switch mid-call.
+- **Who said what.** Voices are told apart as you go and lines are labelled `Speaker 1`, `Speaker 2`…
+  With *Both* sources, your microphone is labelled `You`.
+- **AI reply suggestions** from Anthropic Claude, OpenAI or any OpenAI-compatible endpoint (Azure, OpenRouter,
+  Groq, LM Studio, Ollama), or Google Gemini. They use the transcript, your **scenario** and, if you allow it,
+  a **screenshot** of the screen under the cursor.
+- **Light on tokens.** Suggestions come only when you ask. The optional automatic mode answers only other people's
+  questions, at most once every 20 seconds, and stays silent when a question isn't for you. Costs are shown in Settings.
+- **Hidden from screen sharing.** The overlay, the answer card and Settings don't show up in Zoom, Teams, Meet,
+  screenshots or recordings. Only you see them.
+- **Panic button.** `Ctrl+Shift+X` stops everything, wipes the text and hides every window. Press it again to bring the overlay back.
+- **Stays out of the way.** Always on top, click-through, adjustable text size, transparency and number of lines.
+  It follows the default audio device when you plug in headphones, and saves a `.txt` transcript of every session.
 
-### Windows
-Запусти `Live Captions_1.0.0_x64-setup.exe` (права адміністратора не потрібні). Моделі вже всередині.
-Зібрати інсталятор самому: `powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1` → `dist-installers\`.
+## A closer look
 
-### macOS (MacBook, Apple Silicon)
-Збирається на самому Mac однією командою (доставить Rust/Node, якщо їх немає, і завантажить моделі):
+<table>
+  <tr>
+    <td colspan="2"><img src="docs/images/overlay.png" alt="The caption overlay with speaker labels"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><b>Overlay</b>: speaker labels, the line still being spoken, a level meter</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/assistant.png" alt="A suggested reply card"></td>
+    <td width="50%"><img src="docs/images/settings-ai.png" alt="AI assistant settings with three providers"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Suggested reply</b>: <code>Ctrl+Shift+J</code>, with the model and cost</td>
+    <td align="center"><b>AI assistant</b>: Claude, OpenAI / compatible or Gemini, keys in the OS keychain</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/scenarios.png" alt="The scenario editor"></td>
+    <td width="50%"><img src="docs/images/general.png" alt="General settings: speech language, hiding from screen sharing, hotkeys"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Scenarios</b>: Markdown notes the AI relies on, as many as you like</td>
+    <td align="center"><b>General</b>: speech language, screen-sharing protection, hotkeys</td>
+  </tr>
+</table>
+
+## Install
+
+### Windows 10 / 11
+Run `Live Captions_1.0.0_x64-setup.exe`. It installs for the current user (no admin rights) and has the English
+and speaker models inside. To build the installer yourself:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1   # → dist-installers\
+```
+
+### macOS 14.2+ (Apple Silicon)
+Build it on the Mac with one command. It installs Rust and Node if they are missing and downloads the models:
+
 ```bash
 bash scripts/build-mac.sh --install
 ```
-Результат: `/Applications/Live Captions.app` і `.dmg` у `dist-installers/`. Покроково — [docs/MAC.md](docs/MAC.md).
 
-Перший запуск:
-- **Microphone** — macOS спитає дозвіл на мікрофон.
-- **System audio** — увімкни Live Captions у *System Settings → Privacy & Security → Screen & System Audio Recording* (розділ *System Audio Recording Only*) і натисни Start ще раз.
+The result is `/Applications/Live Captions.app` plus a `.dmg` in `dist-installers/` (step by step: [docs/MAC.md](docs/MAC.md)).
+On first use macOS asks for the **microphone**. For **system audio**, turn on Live Captions in
+*System Settings → Privacy & Security → Screen & System Audio Recording* (*System Audio Recording Only*) and press Start again.
 
-## Користування
-Наведи мишу на оверлей — зверху з'явиться панель (поки субтитри вимкнені, вона видима постійно):
+## Use
 
-| Елемент | Що робить |
+Hover over the overlay to show its toolbar (it stays visible while captions are off).
+
+| Control | What it does |
 |---|---|
-| System / Mic / Both | джерело: те, що чуєш (дзвінки, відео), мікрофон, або обидва (мітки `YOU` / інші) |
-| ▶ Start / ■ Stop | старт/стоп; під час запису вгорі праворуч індикатор **LIVE** з рівнем звуку |
-| 👥 | підписувати різних людей за голосом |
-| 📄 | зберігати транскрипт (папка — у треї) |
-| ✨ Ask AI | підказати, що відповісти (див. нижче) |
-| ⌫ | очистити екран |
-| ☰ | вигляд: розмір тексту, прозорість фону (до повністю прозорого), кількість рядків |
-| ⚙ | налаштування: AI, сценарії, приховування від демонстрації екрана |
-| 🔒 | клік крізь оверлей (панель ховається) |
-| — / ✕ | сховати в трей / вийти |
+| System / Mic / Both | what to caption: what you hear (calls, videos), your microphone, or both |
+| Start / Stop | start or stop; **LIVE** with a level meter shows while it listens |
+| ✨ Ask AI | suggest what to say next |
+| 👥 | label speakers by voice |
+| 📄 | save the transcript to `Documents/Live Captions` (on by default) |
+| ⌫ | clear the captions |
+| ☰ | text size, background transparency (down to none), number of lines |
+| ⚙ | settings: AI assistant, scenarios, speech language, screen-sharing protection |
+| 🔒 | click-through (the toolbar hides) |
+| — / ✕ | hide to the tray / quit |
 
-| Гаряча клавіша | Windows | macOS |
+Drag the overlay by its background or ⠿, resize it by the edges; the position is remembered.
+
+## Keys
+
+| | Windows | macOS |
 |---|---|---|
-| Заблокувати / розблокувати оверлей | `Ctrl+Shift+L` | `⌘⇧L` |
-| Старт / стоп | `Ctrl+Shift+K` | `⌘⇧K` |
-| AI-підказка відповіді | `Ctrl+Shift+J` | `⌘⇧J` |
-| Паніка: зупинити й сховати все | `Ctrl+Shift+X` | `⌘⇧X` |
+| Start / stop captions | `Ctrl+Shift+K` | `⌘⇧K` |
+| Suggest a reply | `Ctrl+Shift+J` | `⌘⇧J` |
+| Click-through on / off | `Ctrl+Shift+L` | `⌘⇧L` |
+| Panic: stop and hide everything (again: show) | `Ctrl+Shift+X` | `⌘⇧X` |
 
-Оверлей перетягується за ⠿ або за тло, розмір — за краї; позиція запам'ятовується.
-Якщо змінився аудіопристрій (підключив навушники), захоплення само переключиться на новий.
+## AI suggestions and scenarios
 
-Логи для діагностики: Windows `%LOCALAPPDATA%\com.livecaptions.desktop\logs`, macOS `~/Library/Logs/com.livecaptions.desktop`.
+1. ⚙ → **AI assistant** → pick a provider and paste your API key → *Save key* (*Test* checks it for free).
+   For OpenAI and Gemini, type the model name; for an OpenAI-compatible service, also its base URL.
+2. **Scenarios** → *New*: the goal of the call, who you are, key facts, how to answer, what to avoid →
+   *Use for answers*. Scenarios are plain `.md` files in `Documents/Live Captions/Scenarios`.
+3. During the call press **✨ Ask AI** or `Ctrl+Shift+J`. The suggestion streams into its own card.
 
-## Як це працює
-**Стек:** Tauri 2 (Rust + TypeScript) · [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) · [cpal](https://github.com/RustAudio/cpal)
+Each request carries only the last few minutes of the conversation, the scenario is cached, and answers are short.
+Claude models: Opus 5.5 (best answers), Sonnet 5.5, Haiku 5.5 (fastest and cheapest).
+*Screen context* adds a screenshot of the screen under the cursor: off, only when you ask (default), or always.
+Live Captions' own windows are never in it.
+
+## Quality
+
+Measured on 1 h 46 min of real recordings (AMI meetings, EdAcc accents, Earnings-22 calls) through the live pipeline:
+
+| | Result |
+|---|---|
+| English word error rate | 10–14% on accented earnings calls, 17–24% in meetings and conversations (19.4% on average) |
+| Ukrainian word error rate (FLEURS) | 7.1% through the live pipeline, 7.4% offline |
+| Speaker labels | 95% correct in two-person conversations, 77–82% in four-person meetings |
+| Delay from speech to text | ~0.5 s |
+| Speed on an i5-12400F | ~5× faster than real time (English), ~3× (multilingual) |
+
+How to reproduce: [scripts/eval/README.md](scripts/eval/README.md). Details and history: [docs/PROGRESS.md](docs/PROGRESS.md).
+
+## Your data
+
+Speech recognition and speaker labels run on your computer; audio is never sent anywhere.
+Transcripts are plain `.txt` files in `Documents/Live Captions` (turn 📄 off to keep none).
+Only an AI suggestion goes online: when you ask (or in automatic mode), the recent transcript, the active scenario
+and, if enabled, one screenshot go to the provider you chose. API keys are stored in Windows Credential Manager or
+the macOS Keychain. Logs: `%LOCALAPPDATA%\com.livecaptions.desktop\logs` or `~/Library/Logs/com.livecaptions.desktop`.
+
+## How it works
 
 ```
-мік / системний звук (cpal) → mono → 16 kHz → Nemotron Speech Streaming 0.6B (sherpa-onnx, CPU)
-   → рядки субтитрів → TitaNet (голос) → Speaker N → оверлей + .txt
+mic / system audio (cpal: WASAPI loopback, macOS process tap) → mono 16 kHz
+  ├─ English:  Nemotron Speech Streaming 0.6B (sherpa-onnx, 560 ms chunks)
+  └─ 25 langs: Silero VAD → Parakeet TDT 0.6B v3 (re-decoded while you speak)
+  → caption lines from word timings → TitaNet voice embeddings → Speaker N
+  → overlay + .txt → (on request) Claude / OpenAI / Gemini
 ```
 
-- `src-tauri/src/audio.rs` — захоплення (WASAPI loopback / macOS process tap), перепідключення при зміні пристрою.
-- `src-tauri/src/asr.rs` — потокове розпізнавання.
-- `src-tauri/src/speakers.rs` — розпізнавання співрозмовників.
-- `src-tauri/src/lib.rs` — команди, трей, гарячі клавіші; `src/` — інтерфейс оверлею.
+| File | |
+|---|---|
+| `src-tauri/src/audio.rs` | capture, follows the default device |
+| `src-tauri/src/asr.rs` | both speech engines, line cutting |
+| `src-tauri/src/speakers.rs` | online speaker clustering |
+| `src-tauri/src/ai.rs`, `scenarios.rs`, `screen.rs` | AI providers over raw HTTP with streaming, scenarios, screenshots |
+| `src-tauri/src/models.rs` | in-app download of the multilingual model |
+| `src-tauri/src/lib.rs` | commands, tray, hotkeys, panic, windows |
+| `src/` | overlay, answer card and settings (TypeScript, no framework) |
 
-Моделі (`scripts/download-models.*`): NVIDIA Nemotron Speech Streaming EN 0.6B int8 (чанк 560 мс) і NVIDIA TitaNet Small.
-Застосунок шукає їх у `LIVE_CAPTIONS_MODEL_DIR`, `<app data>/models`, у ресурсах застосунку і в `./models`.
+## Develop
 
-## Розробка
 ```bash
 npm install
-bash scripts/download-models.sh      # або scripts\download-models.ps1
-npm run tauri dev                    # Windows: scripts\dev.ps1
-npm run dev                          # лише інтерфейс у браузері, з демо-субтитрами
-scripts\build-fast.ps1 -Run           # швидка оптимізована збірка для перевірки (секунди після першої)
+bash scripts/download-models.sh       # or scripts\download-models.ps1 → models/
+npm run dev                           # UI only, in the browser, with a demo backend
+npm run tauri dev                     # the app (Windows: scripts\dev.ps1)
 ```
-Інсталятор (`scripts/build-windows.ps1`, повний LTO) — лише для релізу.
 
-## Якість
-Перевірено на 1 год 46 хв реальних записів (наради AMI, акценти EdAcc, звіти Earnings-22):
-WER 10–14% на звітах компаній з акцентами, 17–24% у розмовах і на нарадах (середнє 19.4%);
-точність підписів мовців 77–82% на нарадах на 4 особи і 95% у розмовах двох людей; затримка ~0.5 с.
-Деталі й відтворення: [scripts/eval/README.md](scripts/eval/README.md), [docs/PROGRESS.md](docs/PROGRESS.md).
+```powershell
+scripts\build-fast.ps1 -Run           # optimized build without LTO: seconds after the first one
+scripts\docs\screenshots.ps1          # re-render the README images (with npm run dev running)
+```
 
-## GPU (експериментально, Windows + NVIDIA)
-Звичайна збірка працює на CPU і цього достатньо (≈5× швидше за реальний час на i5-12400F).
-Feature `cuda` лінкує sherpa-onnx з CUDA (`--no-default-features --features cuda` + `SHERPA_ONNX_LIB_DIR`);
-стан і результати — у [docs/PROGRESS.md](docs/PROGRESS.md).
+`LIVE_CAPTIONS_AUTOSTART=1` starts captions on launch; `LIVE_CAPTIONS_MODEL_DIR` points at a models folder.
+A CUDA build (Windows + NVIDIA) is experimental and parked: see [docs/PROGRESS.md](docs/PROGRESS.md).
+
+## Credits
+
+[Tauri](https://tauri.app) · [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) · [cpal](https://github.com/RustAudio/cpal) ·
+[xcap](https://github.com/nashaofu/xcap) · NVIDIA Nemotron Speech Streaming, Parakeet TDT v3 and TitaNet ·
+[Silero VAD](https://github.com/snakers4/silero-vad)
