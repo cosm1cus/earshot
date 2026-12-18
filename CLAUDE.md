@@ -25,6 +25,11 @@ the model's own endpoint reset swallowed words, so it is only used after 2.4 s o
 `speakers.rs` labels voices with TitaNet Small embeddings (online clustering, line splitting at voice
 changes, new speaker after 3 confirming lines). `lib.rs` wires commands, tray, hotkeys, plugins
 (single-instance, window-state, log, opener, global-shortcut). Frontend: `src/main.ts`, `src/styles.css`.
+`ai.rs` calls the Claude API over raw HTTP (no Rust SDK; streaming SSE, key in the OS keychain via `keyring`,
+manual by default, auto only on others' questions with cooldown and `SKIP`), `scenarios.rs` manages the
+Markdown scenarios. Three windows (`index.html` overlay, `assistant.html` answer card, `settings.html`), all
+content-protected (hidden from screen sharing). `npm run dev` previews every window with a demo backend (`src/api.ts`).
+The AI path was never run against the real API (no key on the build machine) — verify after the user adds a key.
 
 ## Useful commands
 - Models: `bash scripts/download-models.sh` (→ `models/`, not in git).
