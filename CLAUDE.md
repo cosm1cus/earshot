@@ -10,12 +10,13 @@ Context carried over from the Windows session where this project was built (Nov�
 
 ## Where things stand
 - Read `docs/PROGRESS.md` first (status, eval numbers, next steps), then `docs/MAC.md`.
-- Version 1.0.0 for Windows is done: installer built, installed and verified end to end on the PC
-  (RTX 5070 Ti, i5-12400F, Windows 11).
-- **macOS has never been compiled.** Next step: on the MacBook Air M4 run `bash scripts/build-mac.sh --install`,
-  fix whatever breaks, then check: overlay transparency, tray (menu bar), `⌘⇧L` / `⌘⇧K`, mic permission,
-  System Audio Recording permission (cpal process tap, macOS 14.2+), transcripts in `~/Documents/Earshot`.
-  A cross-check from Windows was impossible (objc2-exception-helper needs the Apple SDK).
+- Releases are built by GitHub Actions for Windows (NSIS) and macOS (dmg); see "Releases" and `CHANGELOG.md`.
+  1.0.0 was installed and verified end to end on the PC (RTX 5070 Ti, i5-12400F, Windows 11).
+- macOS: the user ran the 1.0.0 dmg on the MacBook Air M4 for a real 40-minute Ukrainian call (2026-12-18).
+  System audio, speaker labels and transcripts worked; the microphone was silent (hardened runtime without the
+  audio-input entitlement). Fixed in 1.0.1, **not confirmed on the Mac yet**. macOS builds can't be checked from Windows.
+- Ukrainian is measured on podcasts only (about 8% WER, `scripts/eval/uk_live.py`); real calls are unmeasured until
+  the user provides a recording.
 
 ## Architecture in one breath
 Tauri 2 app. `src-tauri/src/audio.rs` captures mic or system audio with cpal (WASAPI loopback / macOS
