@@ -148,10 +148,10 @@ Measured on 1 h 46 min of real recordings (AMI meetings, EdAcc accents, Earnings
 | | Result |
 |---|---|
 | English word error rate | 10–14% on accented earnings calls, 17–24% in meetings and conversations (19.4% on average) |
-| Ukrainian word error rate (FLEURS) | 7.1% through the live pipeline, 7.4% offline |
+| Ukrainian word error rate | 8% on spontaneous podcast speech (studio sound, 13 min), 7% on read sentences (FLEURS); expect more errors on real calls, which are not measured yet |
 | Speaker labels | 95% correct in two-person conversations, 77–82% in four-person meetings |
 | Delay from speech to text | ~0.5 s |
-| Speed on an i5-12400F | ~5× faster than real time (English), ~3× (multilingual) |
+| Speed on an i5-12400F | ~5× faster than real time (English), 2–3× (multilingual) |
 
 How to reproduce: [scripts/eval/README.md](scripts/eval/README.md). Details and history: [docs/PROGRESS.md](docs/PROGRESS.md).
 

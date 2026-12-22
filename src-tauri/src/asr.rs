@@ -420,8 +420,8 @@ const JOIN_GAP_SECS: f32 = 1.5;
 /// ... and after an unfinished one (no final punctuation, or only a few words).
 const JOIN_GAP_OPEN_SECS: f32 = 3.0;
 /// Longest line that joining builds.
-const JOIN_MAX_SECS: f32 = 16.0;
-const JOIN_MAX_OPEN_SECS: f32 = 24.0;
+const JOIN_MAX_SECS: f32 = 20.0;
+const JOIN_MAX_OPEN_SECS: f32 = 28.0;
 
 /// A decoded phrase and the span of stream audio it covers.
 struct Phrase {
@@ -438,20 +438,34 @@ impl Phrase {
     }
 
     fn join_gap(&self) -> f32 {
-        if self.is_open() {
-            JOIN_GAP_OPEN_SECS
-        } else {
-            JOIN_GAP_SECS
-        }
+        let l = join_limits();
+        if self.is_open() { l[1] } else { l[0] }
     }
 
     fn join_max(&self) -> f32 {
-        if self.is_open() {
-            JOIN_MAX_OPEN_SECS
-        } else {
-            JOIN_MAX_SECS
-        }
+        let l = join_limits();
+        if self.is_open() { l[3] } else { l[2] }
     }
+}
+
+/// The four limits above; `EARSHOT_JOIN="gap,open_gap,max,open_max"` overrides them
+/// for evaluation (zeros turn joining off).
+fn join_limits() -> [f32; 4] {
+    static LIMITS: std::sync::OnceLock<[f32; 4]> = std::sync::OnceLock::new();
+    *LIMITS.get_or_init(|| {
+        std::env::var("EARSHOT_JOIN")
+            .ok()
+            .and_then(|v| {
+                let n: Vec<f32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                n.try_into().ok()
+            })
+            .unwrap_or([
+                JOIN_GAP_SECS,
+                JOIN_GAP_OPEN_SECS,
+                JOIN_MAX_SECS,
+                JOIN_MAX_OPEN_SECS,
+            ])
+    })
 }
 
 /// Automatic gain: brings quiet speakers up to a level the VAD and model

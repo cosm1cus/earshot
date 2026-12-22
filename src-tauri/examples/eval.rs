@@ -54,6 +54,10 @@ fn main() -> anyhow::Result<()> {
     };
     let replaying = args.iter().any(|a| a == "--replay");
     // `--multi <vad.onnx>`: the multilingual offline engine (model dir from --model-dir).
+    let threads = args
+        .iter()
+        .position(|a| a == "--threads")
+        .map_or(4, |i| args[i + 1].parse().expect("--threads <n>"));
     let multi_vad = args
         .iter()
         .position(|a| a == "--multi")
@@ -61,7 +65,9 @@ fn main() -> anyhow::Result<()> {
     let recognizer = if replaying {
         None
     } else if let Some(vad) = &multi_vad {
-        Some(asr::Engine::Offline(asr::load_offline(&model_dir, vad, 4)?))
+        Some(asr::Engine::Offline(asr::load_offline(
+            &model_dir, vad, threads,
+        )?))
     } else {
         Some(asr::Engine::Streaming(asr::load_recognizer(&model_dir, 4)?))
     };
@@ -139,12 +145,18 @@ fn main() -> anyhow::Result<()> {
                 for (k, spoken) in word_starts.enumerate() {
                     let shown = partial_history
                         .iter()
-                        .find(|(_, n)| *n > k)
+                        .find(|(t, n)| *n > k && *t >= spoken)
                         .map(|(t, _)| *t)
                         .unwrap_or(c.end_secs);
                     delays.push((shown - spoken).max(0.0));
                 }
-                partial_history.clear();
+                // Live text can run past this line (a held phrase plus what follows it):
+                // those words are on screen already and belong to the next line.
+                let words = c.text.split_whitespace().count();
+                partial_history.retain_mut(|(_, n)| {
+                    *n = n.saturating_sub(words);
+                    *n > 0
+                });
                 lines.push(AsrLine {
                     start: line_start,
                     end: c.end_secs,

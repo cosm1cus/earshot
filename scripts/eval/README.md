@@ -36,3 +36,21 @@ py -3.12 scripts/eval/run.py --tag mytest
 py -3.12 scripts/eval/run.py --tag nosplit --extra "--no-split"
 ```
 Requires Python 3.10+ with `numpy` and `pyarrow`, and `ffmpeg` on PATH.
+
+## Ukrainian, spontaneous speech
+`uk_live.py` runs the multilingual engine on 25 minutes of Ukrainian podcasts
+([uk-pods](https://huggingface.co/datasets/taras-sereda/uk-pods), CC BY-NC 4.0: local evaluation only, neither
+audio nor text belongs in this repository). Five episodes (`tune`) are for choosing parameters, six (`held`) only
+for the final check. Variants: clips joined as they are (`natural`), with 0.6-3 s pauses (`pauses`), and with white
+noise 15 dB below the speech on top (`noise`).
+
+```powershell
+py -3.12 scripts/eval/uk_live.py --prepare   # streams a 5 GB archive, keeps 47 MB
+py -3.12 scripts/eval/uk_live.py --split tune --variant pauses noise --join 0,0,0,0 1.5,3,16,24
+```
+- `--join` sets the phrase joining limits (`EARSHOT_JOIN`: pause, pause after an unfinished phrase, longest line,
+  longest unfinished line, in seconds); `0,0,0,0` turns joining off.
+- **cut mid-sentence**: lines that end where the reference sentence goes on.
+- Numbers are left out of WER (digits or words is formatting).
+- The dataset kept only clips that another recognizer mostly agreed with, the speech is studio quality and the pauses
+  are inserted, so expect worse results on real calls.
