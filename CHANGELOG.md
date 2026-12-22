@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.2
 
 - Ukrainian and other languages: lines may grow to 20 s (28 s when unfinished) instead of 16 (24), so fewer
   sentences are cut. On 13 minutes of spontaneous Ukrainian speech, lines cut mid-sentence went from 26 to 20;
